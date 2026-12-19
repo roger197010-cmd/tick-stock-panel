@@ -182,6 +182,13 @@ async function clickCard(name: string) {
   await tick()
 }
 
+it('defaults the screening stock pool to the full market', async () => {
+  await render()
+  expect(host.textContent).toContain('股票池')
+  expect(host.textContent).toContain('全市场')
+  expect(api.screenerRunPreset).not.toHaveBeenCalled()
+})
+
 it('requests only the selected columns on the first run and does not reload profiles per card', async () => {
   const ext = (fieldName: string) => ({
     id: 'ext:rank:' + fieldName, label: fieldName, visible: true,

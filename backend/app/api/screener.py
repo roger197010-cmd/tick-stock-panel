@@ -623,10 +623,33 @@ def run_preset(req: PresetRequest, request: Request):
         if warnings:
             safe_data["warnings"] = warnings
         screener_work.assert_current(repo, engine, req.asset_type, identity)
-        _update_cache_strategy(data_dir, str(as_of), req.strategy_id, safe_data,
-                               validate=lambda: screener_work.assert_current(repo, engine, req.asset_type, identity))
+        # 股票池结果不能覆盖全市场盘后缓存, 否则策略页默认视图会被局部结果污染。
+        if req.pool is None:
+            _update_cache_strategy(data_dir, str(as_of), req.strategy_id, safe_data,
+                                   validate=lambda: screener_work.assert_current(repo, engine, req.asset_type, identity))
 
     return _result_with_ext(safe_data, ext_values)
+
+
+def _parse_pool(raw_pool) -> list[str] | None:
+    """解析股票池。None 表示全市场；空列表表示限定为空池。"""
+    if raw_pool is None:
+        return None
+    if not isinstance(raw_pool, list) or not all(isinstance(item, str) for item in raw_pool):
+        raise HTTPException(status_code=400, detail="pool 必须是股票代码列表")
+    return list(dict.fromkeys(item.strip() for item in raw_pool if item.strip()))
+
+
+def _engine_run_all(engine, context, *, params_map, overrides_map, strategy_ids, pool=None, parallel=True):
+    kwargs = {
+        "params_map": params_map,
+        "overrides_map": overrides_map,
+        "strategy_ids": strategy_ids,
+        "parallel": parallel,
+    }
+    if pool is not None:
+        kwargs["pool"] = pool
+    return engine.run_all(context, **kwargs)
 
 
 def _latest_run_date(svc: ScreenerService, timeframe: str) -> date | None:
@@ -891,6 +914,7 @@ def _run_all_progressive(
     t_total: float,
     ensure: bool = False,
     on_submit=None,
+    pool: list[str] | None = None,
 ) -> dict:
     """run_all 渐进式执行: 快策略随响应先返回, 慢策略后台算完逐个落缓存。
 
@@ -900,7 +924,8 @@ def _run_all_progressive(
     data_dir = repo.store.data_dir
     identity = screener_work.identity_for_inputs(repo, engine, asset_type, overrides_map)
     version = screener_work.source_version(repo, asset_type, timeframe, as_of)
-    key = (asset_type, timeframe, str(as_of), tuple(sorted(all_ids)), identity)
+    pool_key = None if pool is None else tuple(pool)
+    key = (asset_type, timeframe, str(as_of), tuple(sorted(all_ids)), identity, pool_key)
     ordered_ids = strategy_run_queue.order_strategy_ids(
         all_ids, strategy_run_queue.load_run_timings(data_dir)
     )
@@ -937,9 +962,9 @@ def _run_all_progressive(
             # 错误跳过, 不让整批剩余策略陪葬 — 其余策略照常算完落缓存。
             try:
                 def compute(sid=sid):
-                    single = engine.run_all(
-                        context, params_map=params_map, overrides_map=overrides_map,
-                        strategy_ids=[sid], parallel=False,
+                    single = _engine_run_all(
+                        engine, context, params_map=params_map, overrides_map=overrides_map,
+                        strategy_ids=[sid], pool=pool, parallel=False,
                     )
                     result = single[sid]
                     return {"total": result.total, "as_of": str(as_of),
@@ -947,7 +972,7 @@ def _run_all_progressive(
                             "computed_at": int(time.time() * 1000)}
 
                 payload = copy.deepcopy(screener_work.batch_results.run(
-                    (identity, asset_type, timeframe, str(as_of), sid, version),
+                    (identity, asset_type, timeframe, str(as_of), sid, version, pool_key),
                     compute, ttl_s=6 if ensure else 0,
                 ))
             except Exception as e:
@@ -967,7 +992,7 @@ def _run_all_progressive(
             elapsed_map[sid] = (time.perf_counter() - t0) * 1000
             # 逐策略增量落盘 (write_cache 同日按 sid 合并), 前端轮询即可逐个看到。
             # 分钟结果不落盘 (strategy_cache 为日线语义), 改经 handle 快照合入 summary
-            if timeframe == "1d":
+            if timeframe == "1d" and pool is None:
                 try:
                     strategy_cache.write_cache(
                         data_dir, str(as_of), {sid: payload},
@@ -983,7 +1008,7 @@ def _run_all_progressive(
                     continue
             handle.complete(sid, {k: v for k, v in payload.items() if k != "rows"})
         # 收尾: 与旧版口径一致的整体重写 + 耗时落盘供下次排序 (分钟不落盘)
-        if all_results and timeframe == "1d":
+        if all_results and timeframe == "1d" and pool is None:
             screener_work.assert_current(repo, engine, asset_type, identity)
             with contextlib.suppress(Exception):
                 strategy_cache.write_cache(
@@ -1058,6 +1083,7 @@ def run_all(request: Request, body: Optional[dict] = None):
 
     data_dir = request.app.state.repo.store.data_dir
 
+    pool = _parse_pool(body.get("pool"))
     requested_ids = body.get("strategy_ids")
     skipped_unknown: list[str] = []
     if requested_ids and isinstance(requested_ids, list):
@@ -1119,6 +1145,7 @@ def run_all(request: Request, body: Optional[dict] = None):
             t_total=t_total,
             ensure=body.get("ensure") is True,
             on_submit=lambda: _admit_submission(request),
+            pool=pool,
         )
         if skipped_unknown:
             progressive["skipped_unknown"] = skipped_unknown
@@ -1132,13 +1159,17 @@ def run_all(request: Request, body: Optional[dict] = None):
         with strategy_run_queue.MANAGER.execution():
             context = svc.build_strategy_context(engine, as_of, all_ids, timeframe=timeframe,
                                                  params_map=params_map, overrides_map=overrides_map)
-            result = engine.run_all(context, params_map=params_map, overrides_map=overrides_map, strategy_ids=all_ids)
+            result = _engine_run_all(
+                engine, context, params_map=params_map, overrides_map=overrides_map,
+                strategy_ids=all_ids, pool=pool,
+            )
             screener_work.assert_current(repo, engine, asset_type, identity)
             return result
 
     try:
         engine_results = screener_work.full_batch_work.run(
-            (identity, asset_type, timeframe, str(as_of), tuple(sorted(all_ids)), version), compute,
+            (identity, asset_type, timeframe, str(as_of), tuple(sorted(all_ids)), version,
+             None if pool is None else tuple(pool)), compute,
             ttl_s=6 if body.get("ensure") is True else 0,
         )
     except ValueError as e:
@@ -1164,7 +1195,7 @@ def run_all(request: Request, body: Optional[dict] = None):
     logger.info("run_all: total took %.1fms (%d strategies)", elapsed, len(all_ids))
 
     # 写入策略缓存 (供页面秒加载); 分钟周期结果不落盘 (日线语义缓存)
-    if results and timeframe == "1d":
+    if results and timeframe == "1d" and pool is None:
         try:
             strategy_cache.write_cache(data_dir, str(as_of), results,
                                        validate=lambda: screener_work.assert_current(repo, engine, asset_type, identity),

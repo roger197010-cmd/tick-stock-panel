@@ -255,8 +255,13 @@ class StrategyRunManager:
         if handle is None:
             return None
         snap = handle.snapshot()
+        results = {
+            sid: {"total": int(item.get("total") or 0), "as_of": item.get("as_of")}
+            for sid, item in (snap.get("results") or {}).items()
+            if isinstance(item, dict)
+        }
         return {"id": handle.id, "pending": snap["pending"], "errors": snap["errors"],
-                "error": snap["error"], "complete": snap["done"]}
+                "error": snap["error"], "complete": snap["done"], "results": results}
 
     def _retire_if_done(self, handle: StrategyRunHandle) -> None:
         """worker 收尾后调用: 把 done handle 从执行区挪到暂存区供轮询。"""
