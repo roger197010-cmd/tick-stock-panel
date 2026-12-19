@@ -25,6 +25,7 @@ import { fmtBigNum, fmtPct, priceColorClass } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { resolveDimension, type DimensionGroup, type StockRow } from '@/lib/analysis-adapter'
 import { SectorRotationCard } from '@/components/SectorRotationCard'
+import { ImportSectorWatchlistButton } from '@/components/ImportSectorWatchlistButton'
 
 const KEYWORDS = ['concept', '概念', 'theme', '题材', '板块']
 const CANDIDATE_FIELDS = ['concept', '概念', 'theme', '题材', '板块', 'concept_name', '概念名称']
@@ -713,12 +714,16 @@ function ConceptFocus({ stat, onStockClick, activeSymbol }: { stat: ConceptStat 
               <h3 className="truncate text-xl font-semibold text-foreground">{stat.key}</h3>
               <span className="rounded-full bg-blue-400/10 px-2 py-0.5 text-[10px] text-blue-300">强度 {stat.heatScore.toFixed(0)}</span>
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
               <span>{stat.count} 只成分</span>
               <span className={priceColorClass(stat.avgPct)}>平均 {stat.avgPct != null ? fmtPct(stat.avgPct) : '—'}</span>
               <span>上涨占比 {(stat.upRate * 100).toFixed(0)}%</span>
               <span>成交额 {fmtBigNum(stat.totalAmount)}</span>
               {stat.avgTurnover != null && <span>均换手 {stat.avgTurnover.toFixed(2)}%</span>}
+              <ImportSectorWatchlistButton
+                sectorName={stat.key}
+                symbols={stat.stocks.map(stock => stock.symbol)}
+              />
             </div>
           </div>
           <div className="grid grid-cols-5 gap-2 lg:w-[520px]">

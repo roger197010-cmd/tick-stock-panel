@@ -1003,7 +1003,7 @@ class StrategyEngine:
                     live = as_of == now.date() and now.time() < opening.ENTRY_AT
                     self._opening_session = (as_of, opening.OpeningOrders(self._user_data_dir() or settings.data_dir, live=live))
                 picked = self._opening_session[1].select(as_of, s, params, basic)
-            if pool and not picked.is_empty():
+            if pool is not None and not picked.is_empty():
                 picked = picked.filter(pl.col("symbol").is_in(pool))
             return StrategyResult(
                 as_of=as_of, strategy_id=strategy_id, rows=picked.to_dicts(), total=picked.height,
@@ -1054,7 +1054,7 @@ class StrategyEngine:
             signal_df = pl.DataFrame()
         if not signal_df.is_empty() and "date" in signal_df.columns:
             signal_df = signal_df.filter(pl.col("date") == as_of)
-        if pool and not signal_df.is_empty():
+        if pool is not None and not signal_df.is_empty():
             signal_df = signal_df.filter(pl.col("symbol").is_in(pool))
         exit_signal_hits = self._collect_signal_hits(signal_df, exit_signals)
 
@@ -1148,8 +1148,8 @@ class StrategyEngine:
         if bf and bf.get("enabled", True):
             df = self._apply_basic_filter(df, bf)
 
-        # Pool 过滤
-        if pool:
+        # Pool 过滤: None 表示全市场; 空列表表示股票池为空, 结果也必须为空。
+        if pool is not None:
             df = df.filter(pl.col("symbol").is_in(pool))
 
         # Stage 2: 策略过滤
@@ -1298,6 +1298,7 @@ class StrategyEngine:
         *,
         strategy_ids: list[str] | None = None,
         parallel: bool = True,
+        pool: list[str] | None = None,
     ) -> dict[str, StrategyResult]:
         """批量执行策略；当前数据、历史和矩阵均来自同一个调用上下文。
 
@@ -1344,6 +1345,7 @@ class StrategyEngine:
                     history=shared_history,
                     market=shared_matrix,
                 ),
+                pool=pool,
                 params=params_map.get(sid),
                 overrides=overrides_map.get(sid),
             )
@@ -1546,7 +1548,7 @@ class StrategyEngine:
         basic_filter = _basic_filter_for_asset(basic_filter, context.asset_type)
         scoring = effective_scoring(strategy.meta.get("scoring"), overrides)
         asset_mask = None
-        if pool:
+        if pool is not None:
             pool_set = set(pool)
             asset_mask = np.fromiter(
                 (symbol in pool_set for symbol in market.symbols),
@@ -1750,6 +1752,7 @@ class StrategyEngine:
             # 嵌套调用串行: 父级 worker 已并发, 子级再开池会使线程总数随叠加
             # 层数放大 (4×4×...), 超出并发闸与核数的合理范围。
             parallel=False,
+            pool=pool,
         )
         ordered_results = [child_results[cid] for cid in child_ids]
 

@@ -459,8 +459,8 @@ class ScreenerService:
         if df.is_empty():
             return ScreenerResult(as_of=as_of, strategy=None)
 
-        # Pool 过滤
-        if pool:
+        # Pool 过滤: None 表示全市场; 空列表表示股票池为空。
+        if pool is not None:
             df = df.filter(pl.col("symbol").is_in(pool))
 
         # 用 DuckDB 做 SQL 过滤 (注册临时视图)

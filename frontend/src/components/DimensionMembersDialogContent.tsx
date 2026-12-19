@@ -13,6 +13,7 @@ import {
 } from 'lightweight-charts'
 import { Activity, Building2, ChevronRight, Database, RefreshCw, Search, Tags, Users, X } from 'lucide-react'
 import { Modal } from '@/components/Modal'
+import { ImportSectorWatchlistButton } from '@/components/ImportSectorWatchlistButton'
 import { boardTag } from '@/components/stock-table/primitives'
 import { toNavItems } from '@/lib/listNav'
 import { api, type DimensionIntradayPoint, type MarketSnapshotRow } from '@/lib/api'
@@ -183,6 +184,12 @@ export function DimensionMembersDialogContent({ target, onClose, onStockClick }:
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
+          <ImportSectorWatchlistButton
+            sectorName={target.value}
+            symbols={rows.map(row => row.symbol)}
+            date={membersQuery.data?.date ?? target.date}
+            disabled={membersQuery.isLoading || membersQuery.isError}
+          />
           <span className="inline-flex items-center gap-1 text-xs text-secondary">
             <Users className="h-3.5 w-3.5 text-muted" />
             {membersQuery.isLoading ? '—' : total}
