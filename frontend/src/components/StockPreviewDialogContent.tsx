@@ -21,6 +21,8 @@ import { DatePicker } from '@/components/DatePicker'
 import { RuleEditor } from '@/components/monitor/RuleEditor'
 import { PriceAlertDialog } from '@/components/stock-analysis/PriceAlertDialog'
 import { buildMonitorPriceLines } from '@/lib/price-alerts'
+import { swingPriceLines } from '@/lib/swing'
+import { SwingDetailPanel } from '@/components/swing/SwingDetailPanel'
 import { useCapabilityMatrix, usePreferences } from '@/lib/useSharedQueries'
 import { useDialogBackdrop } from '@/lib/useDialogBackdrop'
 import { storage } from '@/lib/storage'
@@ -231,9 +233,18 @@ export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose,
         undefined as undefined | readonly [string, { value: number; threshold: number; closeness: number }],
       )
     : undefined
+  const swingCardQuery = useQuery({
+    queryKey: symbol ? QK.swingCard(symbol) : ['swing-card', ''],
+    queryFn: () => api.swingCard(symbol!),
+    enabled: !!symbol,
+    retry: false,
+  })
   const monitorPriceLines = useMemo(
-    () => symbol ? buildMonitorPriceLines(monitorRules.data?.rules ?? [], symbol) : [],
-    [monitorRules.data?.rules, symbol],
+    () => [
+      ...(symbol ? buildMonitorPriceLines(monitorRules.data?.rules ?? [], symbol) : []),
+      ...swingPriceLines(swingCardQuery.data),
+    ],
+    [monitorRules.data?.rules, symbol, swingCardQuery.data],
   )
   const watchlistEntry = useMemo(
     () => (watchlist.data?.symbols ?? []).find(s => s.symbol === symbol),
@@ -1369,6 +1380,8 @@ export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose,
                 </ExtensionBoundary>
               )}
             </div>
+
+            {symbol && isKlineView && <SwingDetailPanel symbol={symbol} />}
 
             {showFooterSlot && (
               <div className="shrink-0">

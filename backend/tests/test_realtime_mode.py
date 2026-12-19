@@ -1,8 +1,6 @@
-"""回归测试: 实时行情模式判定 — 免费档不再提供自选实时降级。
+"""回归测试: 实时行情模式判定。
 
-watchlist(自选前 5 只)模式已于 2026-08 移除: 自定义实时源(如 fuyao)的
-全市场快照免费且更优, TickFlow 免费档不再保留降级通路。锁定判定结果,
-防止该通路被无意恢复。
+TickFlow Free 恢复自选配额模式（最多 5 只，持仓优先）；自定义源仍为全市场。
 """
 from app.services.quote_service import QuoteService
 
@@ -15,11 +13,19 @@ def test_custom_realtime_source_is_full_market(monkeypatch):
     assert QuoteService.realtime_mode() == "full_market"
 
 
-def test_tickflow_free_has_no_realtime(monkeypatch):
-    """TickFlow 免费档 = 无实时(不再降级为自选模式)。"""
+def test_tickflow_free_is_watchlist_quota(monkeypatch):
+    """TickFlow 免费档 = 自选前 5 只实时。"""
     from app.services import preferences
     monkeypatch.setattr(preferences, "get_realtime_data_provider", lambda: "tickflow")
     monkeypatch.setattr(QuoteService, "_current_tier", lambda: "free")
+    assert QuoteService.realtime_mode() == "watchlist"
+    assert QuoteService.is_realtime_allowed() is True
+
+
+def test_tickflow_none_has_no_realtime(monkeypatch):
+    from app.services import preferences
+    monkeypatch.setattr(preferences, "get_realtime_data_provider", lambda: "tickflow")
+    monkeypatch.setattr(QuoteService, "_current_tier", lambda: "none")
     assert QuoteService.realtime_mode() == "none"
     assert QuoteService.is_realtime_allowed() is False
 

@@ -230,6 +230,8 @@ def _classify(rel: PurePosixPath, data_dir: Path) -> tuple[str, Path] | None:
             return "auth", data_dir / "user_data" / "auth.json"
         if name in ("watchlist.parquet", "watchlist_groups.json"):
             return "watchlist", data_dir / "user_data" / name
+        if name == "swing_cards.json":
+            return "swing_cards", data_dir / "user_data" / name
         if name == "research_candidates.json":
             return "research_candidates", data_dir / "user_data" / name
         if name in ("alerts.jsonl", "assistant_sessions.json"):
@@ -290,7 +292,7 @@ def _collect_backup_files(data_dir: Path) -> list[Path]:
     _glob(data_dir / "user_data" / "position_policies", "*.py")
     _glob(data_dir / "user_data" / "lots", "lot_*.json")
     for name in (
-        "watchlist.parquet", "watchlist_groups.json", "preferences.json",
+        "watchlist.parquet", "watchlist_groups.json", "swing_cards.json", "preferences.json",
         "research_candidates.json", "alerts.jsonl", "assistant_sessions.json", "auth.json", "strategy_pool.json",
     ):
         p = data_dir / "user_data" / name

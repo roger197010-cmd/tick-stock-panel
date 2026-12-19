@@ -10,6 +10,8 @@ import type { StockInfoBarLayout } from './stock-info-fields'
 import type { ChartIndicatorDefinition, ChartIndicatorLibrary, IndicatorEvaluation, IndicatorEvaluationRequest, IndicatorImportPreview, IndicatorLibraryResponse, IndicatorPackage } from './custom-chart-indicators'
 import type { EngineCalendarPreset, EngineInputCatalog, EngineJobPlan, EngineJobPreview, EngineJobRecord, EngineJobRequest, EngineResearchReport, EngineScheduleCalendar, EngineScheduleDelivery, EngineScheduleRecord, EngineScheduleRequest, EngineSnapshotSummary } from './engineJobTypes'
 import type { EnginePriceChoice, EnginePriceVariant } from './engineJobTypes'
+import type { SwingCard, SwingCardsPayload } from './swing'
+export type { SwingCard, SwingCardsPayload } from './swing'
 export type { EngineJobPlan, EngineJobRecord, EngineJobRequest, EngineResearchReport } from './engineJobTypes'
 
 const BASE = ''
@@ -5015,7 +5017,7 @@ export const api = {
    * AI 大盘复盘 — 流式调用(NDJSON,与个股/财务分析同协议)。
    * meta 里带 as_of / emotion_score / emotion_label / summary,供前端先渲染信号灯。
    */
-  async *reviewStream(asOf?: string, focus?: string): AsyncGenerator<{
+  async *reviewStream(asOf?: string, focus?: string, preset: 'market' | 'swing' = 'market'): AsyncGenerator<{
     type: 'meta' | 'delta' | 'error' | 'done' | 'ping'
     as_of?: string
     emotion_score?: number
@@ -5027,7 +5029,7 @@ export const api = {
     const res = await fetch('/api/market-recap/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ as_of: asOf ?? null, focus: focus ?? '' }),
+      body: JSON.stringify({ as_of: asOf ?? null, focus: focus ?? '', preset }),
     })
     if (!res.ok) {
       let detail = ''
@@ -5339,6 +5341,32 @@ export const api = {
 
   lotDelete: (id: string) =>
     request<{ ok: boolean }>(`/api/lots/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  swingCards: () => request<SwingCardsPayload>('/api/swing/cards'),
+  swingCard: (symbol: string) => request<SwingCard>(`/api/swing/cards/${encodeURIComponent(symbol)}`),
+  swingCardSave: (symbol: string, card: Partial<SwingCard> & { symbol: string }) =>
+    request<{ ok: boolean; card: SwingCard }>(`/api/swing/cards/${encodeURIComponent(symbol)}`, {
+      method: 'PUT',
+      body: JSON.stringify(card),
+    }),
+  swingCardDelete: (symbol: string) =>
+    request<{ ok: boolean }>(`/api/swing/cards/${encodeURIComponent(symbol)}`, { method: 'DELETE' }),
+  swingCapitalSave: (total_capital: number | null) =>
+    request<{ ok: boolean; total_capital: number | null }>('/api/swing/capital', {
+      method: 'PUT',
+      body: JSON.stringify({ total_capital }),
+    }),
+  swingConfirmBreakdown: (symbol: string) =>
+    request<{ ok: boolean; card: SwingCard }>(`/api/swing/cards/${encodeURIComponent(symbol)}/confirm-breakdown`, { method: 'POST' }),
+  swingContinueWatch: (symbol: string) =>
+    request<{ ok: boolean; card: SwingCard }>(`/api/swing/cards/${encodeURIComponent(symbol)}/continue-watch`, { method: 'POST' }),
+  swingRestoreHolding: (symbol: string) =>
+    request<{ ok: boolean; card: SwingCard }>(`/api/swing/cards/${encodeURIComponent(symbol)}/restore-holding`, { method: 'POST' }),
+  swingAddExit: (body: { symbol: string; closed_at?: string; pnl_amount: number; pnl_pct?: number | null; reason?: string; note?: string }) =>
+    request<{ ok: boolean; bleed: SwingCardsPayload['bleed'] }>('/api/swing/exits', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   // ===== Paper (虚拟账户/模拟盘: 虚拟资金 + 真实行情价格模拟撮合, 多账户) =====
   paperAccounts: () =>

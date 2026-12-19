@@ -39,6 +39,8 @@ import {
 import { WatchlistGroupCards } from '@/components/WatchlistGroupCards'
 import { WatchlistGroupStatsBar } from '@/components/WatchlistGroupStatsBar'
 import { ExtensionSlot } from '@/extensions/ExtensionSlot'
+import { SwingCardEditor } from '@/components/swing/SwingCardEditor'
+import { SwingDetailPanel } from '@/components/swing/SwingDetailPanel'
 
 // 分时列开放排序 (StockDataTable 实例级白名单; 表头眼睛/刷新按钮已 stopPropagation)
 const INTRADAY_SORTABLE_KEYS = new Set(['intraday'])
@@ -1081,6 +1083,9 @@ export function Watchlist() {
   // 二次确认状态
   const [confirmClear, setConfirmClear] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null)
+  const [swingSplit, setSwingSplit] = useState<'all' | '持仓' | '观察'>('all')
+  const [editingSwing, setEditingSwing] = useState<string | null>(null)
+  const [focusSwing, setFocusSwing] = useState<string | null>(null)
 
   // 稳定的 per-symbol 回调 (供 memo 化的 StockCard 使用, 避免每次渲染都传新引用)
   const handleCardPreview = useCallback((sym: string, name: string) => {
@@ -1104,10 +1109,33 @@ export function Watchlist() {
 
   const listEntries = list.data?.symbols ?? []
   const allSymbols = listEntries.map(s => s.symbol)
+  const swingQuery = useQuery({
+    queryKey: QK.swingCards,
+    queryFn: api.swingCards,
+    staleTime: 5000,
+  })
+  const swingBySymbol = useMemo(() => {
+    const map = new Map<string, NonNullable<typeof swingQuery.data>['cards'][number]>()
+    for (const card of swingQuery.data?.cards ?? []) map.set(card.symbol, card)
+    return map
+  }, [swingQuery.data])
   // 兼容旧服务返回的重复行情，表格、卡片、分组统计与导航共用同一份行集合。
   const rows = useMemo(
-    () => uniqueBy(enriched.data?.rows ?? [], row => row.symbol),
-    [enriched.data?.rows],
+    () => uniqueBy(enriched.data?.rows ?? [], row => row.symbol).map((row: any) => {
+      const card = swingBySymbol.get(row.symbol)
+      if (!card) return row
+      return {
+        ...row,
+        swing_group: card.group,
+        swing_structure: card.structure_status,
+        swing_dist_support: card.distances?.to_support?.pct ?? null,
+        swing_dist_support_text: card.distances?.to_support?.text ?? null,
+        swing_dist_resist: card.distances?.to_resistance?.pct ?? card.distances?.to_prev_high?.pct ?? null,
+        swing_dist_resist_text: card.distances?.to_resistance?.text ?? card.distances?.to_prev_high?.text ?? null,
+        swing_volume: card.volume?.text ?? null,
+      }
+    }),
+    [enriched.data?.rows, swingBySymbol],
   )
   const groupBySymbol = useMemo(
     () => new Map(listEntries.map(entry => [entry.symbol, entry.group_ids ?? []])),
@@ -1172,10 +1200,11 @@ export function Watchlist() {
   const watchlistMonitoredCount = quoteStatus.data?.watchlist_symbol_count ?? 0
   const showRealtimeDot = realtimeRunning && realtimeMode === 'watchlist'
   // 真正被监控的标的集合 (自选列表前 watchlistMonitoredCount 个)
-  const monitoredSymbols = useMemo(
-    () => showRealtimeDot ? new Set(allSymbols.slice(0, watchlistMonitoredCount)) : new Set<string>(),
-    [showRealtimeDot, allSymbols, watchlistMonitoredCount],
-  )
+  const monitoredSymbols = useMemo(() => {
+    if (!showRealtimeDot) return new Set<string>()
+    const order = swingQuery.data?.realtime_order?.length ? swingQuery.data.realtime_order : allSymbols
+    return new Set(order.slice(0, watchlistMonitoredCount || 5))
+  }, [showRealtimeDot, allSymbols, watchlistMonitoredCount, swingQuery.data?.realtime_order])
 
   // ===== 筛选 =====
   const [filterOpen, setFilterOpen] = useState(false)
@@ -1304,10 +1333,15 @@ export function Watchlist() {
   }, [minuteData])
   const { sort, toggle: handleSortToggle, sortRows } = useTableSort(getWatchlistSortValue)
 
-  const sortedRows = useMemo(
-    () => sortRows(filteredRows, columns),
-    [filteredRows, sortRows, columns],
-  )
+  const sortedRows = useMemo(() => {
+    const split = swingSplit === 'all'
+      ? filteredRows
+      : filteredRows.filter((r: any) => (r.swing_group ?? '观察') === swingSplit)
+    const sorted = sortRows(split, columns)
+    const holdings = sorted.filter((r: any) => r.swing_group === '持仓')
+    const rest = sorted.filter((r: any) => r.swing_group !== '持仓')
+    return [...holdings, ...rest]
+  }, [filteredRows, sortRows, columns, swingSplit])
 
   // 扩展列迷你图按本列显示周期读取, 未指定时跟随数据表默认。
   const extChartColumns = useMemo(
@@ -1619,6 +1653,33 @@ export function Watchlist() {
         />
       )}
 
+      <div className="flex flex-wrap items-center gap-2 px-5 py-2 border-b border-border/60">
+        {(['all', '持仓', '观察'] as const).map(key => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setSwingSplit(key)}
+            className={`rounded px-2 py-0.5 text-[11px] ${swingSplit === key ? 'bg-accent/15 text-accent' : 'bg-elevated text-secondary'}`}
+          >
+            {key === 'all' ? '全部' : key}
+          </button>
+        ))}
+        <span className="text-[11px] text-muted">持仓置顶，优先占用实时行情名额</span>
+        <label className="ml-auto flex items-center gap-1 text-[11px] text-secondary">
+          总资金
+          <input
+            className="h-6 w-24 rounded border border-border bg-base px-1"
+            defaultValue={swingQuery.data?.total_capital ?? ''}
+            onBlur={e => {
+              const v = e.target.value.trim()
+              api.swingCapitalSave(v ? Number(v) : null).then(() => swingQuery.refetch())
+            }}
+          />
+        </label>
+        {focusSwing && <span className="text-[11px] text-secondary">当前关键位：{focusSwing}</span>}
+      </div>
+      {focusSwing && <SwingDetailPanel symbol={focusSwing} />}
+
       <WatchlistGroupBar
         entries={listEntries}
         groups={groups}
@@ -1883,7 +1944,9 @@ export function Watchlist() {
                             </span>
                           ) : null}
                           {monitoredSymbols.has(r.symbol) && <span className="ml-2"><RealtimeDot /></span>}
+                          {r.swing_group === '持仓' && <span className="rounded bg-amber-500/15 px-1 text-[9px] text-amber-500">持仓</span>}
                         </button>
+                        <button type="button" className="text-[10px] text-accent" onClick={() => { setFocusSwing(r.symbol); setEditingSwing(r.symbol) }}>关键位</button>
                         <QuoteFreshnessBadge freshness={r.quote_freshness} compact />
                         {/* 删除入口：从分组移除 + 从自选移除(二次确认) + 移到顶部 */}
                         <div className="ml-auto pl-1 shrink-0">
@@ -2115,6 +2178,15 @@ export function Watchlist() {
         open={customizerOpen}
         onClose={() => setCustomizerOpen(false)}
       />
+
+      {editingSwing && (
+        <SwingCardEditor
+          symbol={editingSwing}
+          initial={swingBySymbol.get(editingSwing) ?? null}
+          onClose={() => setEditingSwing(null)}
+          onSaved={() => swingQuery.refetch()}
+        />
+      )}
 
       <StockPreviewDialog
         symbol={previewSymbol}

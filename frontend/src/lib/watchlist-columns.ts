@@ -31,6 +31,10 @@ export const BUILTIN_COLUMNS: ColumnConfig[] = [
   // 价格
   { id: 'builtin:price', source: { type: 'builtin', key: 'price' }, label: '现价', visible: true, align: 'center' },
   { id: 'builtin:pct', source: { type: 'builtin', key: 'pct' }, label: '涨跌幅', visible: true, align: 'center' },
+  { id: 'builtin:swing_structure', source: { type: 'builtin', key: 'swing_structure' }, label: '结构状态', visible: true, align: 'center' },
+  { id: 'builtin:swing_dist_support', source: { type: 'builtin', key: 'swing_dist_support' }, label: '距支撑(%)', visible: true, align: 'center' },
+  { id: 'builtin:swing_dist_resist', source: { type: 'builtin', key: 'swing_dist_resist' }, label: '距近压或前高(%)', visible: true, align: 'center' },
+  { id: 'builtin:swing_volume', source: { type: 'builtin', key: 'swing_volume' }, label: '量能状态', visible: true, align: 'center' },
   { id: 'builtin:change_amount', source: { type: 'builtin', key: 'change_amount' }, label: '涨跌额', visible: false, align: 'center' },
   { id: 'builtin:amplitude', source: { type: 'builtin', key: 'amplitude' }, label: '振幅', visible: false, align: 'center' },
   { id: 'builtin:open', source: { type: 'builtin', key: 'open' }, label: '今开', visible: false, align: 'center' },
@@ -100,6 +104,7 @@ export const BUILTIN_COLUMNS: ColumnConfig[] = [
 
 export const COLUMN_GROUPS: ColumnGroup[] = [
   { id: 'price', label: '价格', icon: '💰', keys: ['price', 'pct', 'change_amount', 'amplitude', 'open', 'high', 'low', 'prev_close', 'limit_up_price', 'limit_down_price'] },
+  { id: 'swing', label: '波段', icon: '📐', keys: ['swing_structure', 'swing_dist_support', 'swing_dist_resist', 'swing_volume'] },
   { id: 'added', label: '自选', icon: '⭐', keys: ['added_at', 'pct_since_added'] },
   { id: 'volume', label: '成交', icon: '📊', keys: ['turnover', 'volume', 'amount', 'float_val', 'vol_ratio', 'annual_vol'] },
   { id: 'ma', label: '均线', icon: '📈', keys: ['ma5', 'ma10', 'ma20', 'ma60'] },

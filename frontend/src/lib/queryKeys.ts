@@ -197,6 +197,8 @@ export const QK = {
   monitorRuleOptions:   ['monitor-rule-options'] as const,
   lots:                 ['lots'] as const,
   lotsKline:            (symbols: string) => ['lots-kline', symbols] as const,
+  swingCards:           ['swing-cards'] as const,
+  swingCard:            (symbol: string) => ['swing-card', symbol] as const,
 
   // 模拟盘 (多账户: 键按账户隔离; paperAll 作账户无关失效前缀)
   paperAll:             ['paper'] as const,
@@ -251,6 +253,8 @@ export const SSE_INVALIDATE_PREFIXES = [
   // 旧设置里的 'watchlist' 单开关由 useQuoteStream 兼容读取。
   'watchlist-quotes',
   'watchlist-enriched',
+  'swing-cards',
+  'swing-card',
   'quote-status',
   'index-quotes',
   'overview-market',

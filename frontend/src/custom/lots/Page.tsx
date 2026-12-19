@@ -14,6 +14,7 @@ import { DateShortcuts } from '@/components/DateShortcuts'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { toNavItems } from '@/lib/listNav'
 import { boardTag } from '@/components/stock-table/primitives'
+import { BleedReview } from '@/components/swing/BleedReview'
 
 const emptyDraft = (): Lot => ({
   id: '',
@@ -114,7 +115,7 @@ export function Lots() {
 
   return (
     <div className="flex flex-col h-full">
-      <PageHeader title="持仓提醒" subtitle="记录个股 / ETF 买入批次, 自动生成止盈止损 / 到期监控规则" />
+      <PageHeader title="持仓提醒" subtitle="记录买入批次与成本。固定%止盈止损默认不打扰波段纪律，可在监控中心「超短/固定规则储备」查看。" />
       <div className="flex-1 min-h-0 px-5 py-4">
         <div className="mx-auto max-w-5xl space-y-4">
           <div className="flex items-center justify-between">
@@ -230,8 +231,9 @@ export function Lots() {
             </div>
           )}
 
+          <BleedReview />
           <div className="flex items-center justify-center gap-1 text-[11px] text-muted">
-            生成的止盈止损 / 到期提醒规则已同步至监控中心
+            批次成本仅作记录；固定%止盈止损默认折叠，不作为波段离场依据
             <button onClick={() => navigate('/monitor')} className="inline-flex items-center gap-0.5 text-accent hover:text-accent/80 cursor-pointer">
               去查看 <ArrowUpRight className="h-3 w-3" />
             </button>
