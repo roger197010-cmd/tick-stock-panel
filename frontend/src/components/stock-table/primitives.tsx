@@ -66,6 +66,14 @@ export function renderBuiltinDataCell(r: any, col: ColumnConfig, assetType: stri
 
   switch (key) {
     // 价格
+    case 'swing_structure':
+      return <td key={col.id} className={`${alignTdClass(col.align)} text-[11px] ${r.swing_structure === '已确认有效失守' ? 'text-danger font-medium' : r.swing_structure === '收盘跌破待观察' ? 'text-warning' : 'text-secondary'}`}>{r.swing_structure || '—'}</td>
+    case 'swing_dist_support':
+      return <td key={col.id} className={`${numCls} text-secondary`}>{r.swing_dist_support_text || '—'}</td>
+    case 'swing_dist_resist':
+      return <td key={col.id} className={`${numCls} text-secondary`}>{r.swing_dist_resist_text || '—'}</td>
+    case 'swing_volume':
+      return <td key={col.id} className={`${alignTdClass(col.align)} text-[11px] text-secondary`}>{r.swing_volume || '—'}</td>
     case 'price':
       return <td key={col.id} className={`${numCls} text-secondary`}>{fmtMaybePrice(r.close, digits)}</td>
     case 'pct':

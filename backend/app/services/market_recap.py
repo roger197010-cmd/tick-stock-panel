@@ -306,6 +306,7 @@ async def recap_market_stream(
     as_of: date | None = None,
     focus: str = "",
     news: list[dict] | None = None,
+    preset: str = "market",
 ) -> AsyncIterator[str]:
     """流式大盘复盘:yield 出每个 NDJSON 事件。
 
@@ -352,10 +353,20 @@ async def recap_market_stream(
 
         bench_ctx = auction_benchmark_svc.build_recap_context(repo.store.data_dir)
         user_prompt = _build_user_prompt(overview, news or [], focus, lhb_ctx, bench_ctx)
+        system_prompt = effective_system_prompt()
+        if preset == "swing":
+            from app.services.swing_review import SWING_REVIEW_PROMPT, build_swing_review_context
+
+            system_prompt = SWING_REVIEW_PROMPT
+            user_prompt = (
+                build_swing_review_context(repo, repo.store.data_dir)
+                + "\n\n## 市场背景（旁证）\n"
+                + user_prompt
+            )
         got_content = False
         async for delta in stream_ai_text(
             [
-                {"role": "system", "content": effective_system_prompt()},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0.5,

@@ -68,6 +68,10 @@ export function getSortValue(r: any, col: ColumnConfig): any {
   const key = col.source.key
   switch (key) {
     case 'symbol':        return r.symbol
+    case 'swing_structure': return r.swing_structure
+    case 'swing_dist_support': return r.swing_dist_support
+    case 'swing_dist_resist': return r.swing_dist_resist
+    case 'swing_volume':  return r.swing_volume
     case 'price':         return r.rt_price ?? r.close
     case 'pct':           return r.rt_pct ?? r.change_pct
     case 'change_amount': return r.change_amount

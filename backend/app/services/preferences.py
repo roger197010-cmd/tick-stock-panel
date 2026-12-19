@@ -1031,6 +1031,11 @@ def set_review_schedule(enabled: bool, hour: int, minute: int) -> dict:
 MARKET_RECAP_PROMPT_MAX_CHARS = 32_000
 
 
+def get_legacy_lot_alerts_enabled() -> bool:
+    """批次固定%止盈止损/到期提醒。默认关闭，避免超短噪音打断波段纪律。"""
+    return bool(load().get("legacy_lot_alerts_enabled", False))
+
+
 def get_market_recap_system_prompt() -> str:
     """用户自定义的复盘系统提示词。空串 = 未自定义 (market_recap 回退内置默认模板)。"""
     v = load().get("market_recap_system_prompt")

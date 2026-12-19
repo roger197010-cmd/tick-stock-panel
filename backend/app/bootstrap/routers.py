@@ -40,6 +40,7 @@ from app.api import (
     sector_rotation,
     signals,
     stock_analysis,
+    swing,
     strategy,
     strategy_pool,
     task_registry,
@@ -80,6 +81,7 @@ CORE_ROUTERS = (
     sector_rotation.router,
     stock_analysis.router,
     market_recap.router,
+    swing.router,
     # 数据管道、扩展数据与引擎任务
     pipeline.router,
     position_policies.router,

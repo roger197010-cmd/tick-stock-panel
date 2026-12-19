@@ -74,6 +74,7 @@ export function ReviewPage() {
   // 复盘日期:当前固定取最新交易日(后续如需日期选择可改回 useState)
   const asOf: string | undefined = undefined
   const [focus, setFocus] = useState('')
+  const [preset, setPreset] = useState<'market' | 'swing'>('market')
   // 生成状态走全局 store:切走页面流不中断,回来可恢复
   const { phase, content, error, meta } = useReviewState()
   const [viewing, setViewing] = useState<AiReviewReport | null>(null)  // 查看历史报告
@@ -219,8 +220,8 @@ export function ReviewPage() {
     resetReview()
     startReviewGeneration(asOf, focus, (full, doneMeta) => {
       onGenerationDone(full, doneMeta).catch(() => { /* 静默 */ })
-    })
-  }, [asOf, focus, onGenerationDone])
+    }, preset)
+  }, [asOf, focus, onGenerationDone, preset])
 
   // 复制全文到剪贴板(viewing 优先,与主区域显示一致)
   const copyContent = useCallback(async () => {
@@ -291,6 +292,16 @@ export function ReviewPage() {
               title={reviewSched.enabled ? `定时复盘已开启 · 每日 ${String(reviewSched.hour).padStart(2,'0')}:${String(reviewSched.minute).padStart(2,'0')}` : '定时复盘'}
             >
               <Clock className="h-3 w-3" />定时
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreset(p => p === 'swing' ? 'market' : 'swing')}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-btn border px-2 py-1 text-[11px]',
+                preset === 'swing' ? 'border-accent/40 bg-accent/10 text-accent' : 'border-border text-secondary',
+              )}
+            >
+              {preset === 'swing' ? '短线波段复盘' : '大盘复盘'}
             </button>
             <button
               onClick={generate}

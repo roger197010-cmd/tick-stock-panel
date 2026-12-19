@@ -45,6 +45,7 @@ const SOURCE_BADGE_STYLE: Record<string, string> = {
   abnormal: 'bg-orange-500/10 text-orange-500 border-orange-500/20 dark:text-orange-400',
   volume_delta: 'bg-rose-500/10 text-rose-400 border-rose-500/20 dark:text-rose-300',
   date:     'bg-violet-500/10 text-violet-500 border-violet-500/20 dark:text-violet-300',
+  swing:    'bg-amber-500/10 text-amber-500 border-amber-500/20',
 }
 
 /**
@@ -715,6 +716,15 @@ function RulesList({ rulesQuery, onEdit }: {
   const customNames = useCustomSignalNames()
 
   const rules: MonitorRule[] = (rulesQuery.data as any)?.rules ?? []
+  const [legacyOpen, setLegacyOpen] = useState(false)
+  const isLegacyRule = (r: MonitorRule) =>
+    !!r.lot_id
+    || r.type === 'ladder'
+    || r.type === 'date'
+    || /涨停|连板|止盈|止损/.test(`${r.name} ${r.message ?? ''}`)
+  const primaryRules = rules.filter(r => !isLegacyRule(r))
+  const legacyRules = rules.filter(isLegacyRule)
+  const visibleRules = legacyOpen ? [...primaryRules, ...legacyRules] : primaryRules
 
   // 分组作用域规则: 拉取分组定义与成员, 展示分组名/成员数 chip (点击跳转自选页对应分组)
   const hasGroupRules = rules.some(r => r.scope === 'watchlist_group')
@@ -811,7 +821,7 @@ function RulesList({ rulesQuery, onEdit }: {
           hint="点击标题栏「+」新建规则,或在标的详情页点「加监控」快速添加。"
         />
       ) : (
-        rules.map(r => {
+        visibleRules.map(r => {
           // 名称截取: "策略监控 · MACD金叉" → "MACD金叉", "信号监控 · 300750.SZ" → "信号监控"
           const dotIdx = r.name.indexOf(' · ')
           const displayName = dotIdx >= 0 ? r.name.slice(dotIdx + 3) : r.name
@@ -1047,6 +1057,15 @@ function RulesList({ rulesQuery, onEdit }: {
             </motion.div>
           )
         })
+      )}
+      {legacyRules.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setLegacyOpen(v => !v)}
+          className="mt-2 w-full rounded-lg border border-border/60 px-3 py-2 text-left text-[11px] text-secondary hover:bg-elevated"
+        >
+          超短/固定规则储备（{legacyRules.length}）{legacyOpen ? ' · 收起' : ' · 默认折叠，避免打断波段纪律'}
+        </button>
       )}
 
       <StockPreviewDialog

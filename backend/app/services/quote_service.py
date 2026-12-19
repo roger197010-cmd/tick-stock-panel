@@ -659,18 +659,19 @@ class QuoteService:
 
     @classmethod
     def realtime_mode(cls) -> str:
-        """当前实时行情模式: none / full_market。
+        """当前实时行情模式: none / watchlist / full_market。
 
-        TickFlow 免费档不再提供"自选前 5 只"降级实时(自定义源 fuyao 的全市场
-        快照已全面覆盖且免费); TickFlow 免费档 = 无实时, 接入自定义实时源
-        (如 fuyao)或升级 TickFlow 后恢复全市场模式。
+        TickFlow Free 档按标的实时接口每次最多 5 只，走 watchlist 模式；
+        持仓卡优先占用这 5 个名额。自定义实时源仍走全市场快照。
         """
         from app.services import preferences
         if preferences.get_realtime_data_provider() != "tickflow":
             return "full_market"
         tier = cls._current_tier()
-        if tier in ("none", "free"):
+        if tier == "none":
             return "none"
+        if tier == "free":
+            return "watchlist"
         return "full_market"
 
     @classmethod
@@ -772,6 +773,7 @@ class QuoteService:
             "realtime_allowed": mode != "none",
             "interval_s": self._interval,
             "symbol_count": self._symbol_count,
+            "watchlist_symbol_count": 5 if mode == "watchlist" else None,
             "index_symbol_count": self._index_symbol_count,
             "etf_symbol_count": self._etf_symbol_count,
             "quote_age_ms": round(age, 0) if age >= 0 else None,
@@ -896,7 +898,10 @@ class QuoteService:
             if final:
                 self._last_final_confirmed = None
                 logger.info("最终行情同步开始")
-            snapshot = self._fetch_full_market_quotes(final_boundary_ms=final_boundary_ms)
+            if self.realtime_mode() == "watchlist":
+                snapshot = self._fetch_watchlist_quota_quotes(final_boundary_ms=final_boundary_ms)
+            else:
+                snapshot = self._fetch_full_market_quotes(final_boundary_ms=final_boundary_ms)
             if self._thread is None and not self._running:
                 self._flush_pending_to_disk(force=True)
             updated = self._fetched_at > before
@@ -908,7 +913,97 @@ class QuoteService:
         if snapshot is not None:
             with self._evaluate_lock:
                 self._evaluate_monitors(*snapshot)
+                self._evaluate_swing(*snapshot)
         return updated
+
+    def _fetch_watchlist_quota_quotes(
+        self, final_boundary_ms: int | None = None
+    ) -> tuple[pl.DataFrame, pl.DataFrame | None] | None:
+        """TickFlow Free：只拉持仓优先的前 5 只，避免打满按标的配额。"""
+        from app.services import preferences, swing_cards, watchlist
+        from app.tickflow.client import get_paid_realtime_client
+
+        tf = get_paid_realtime_client()
+        if tf is None:
+            logger.warning("自选实时拉取失败:未配置 API Key")
+            return None
+        t0 = time.perf_counter()
+        now_ts = time.perf_counter()
+        data_dir = self._repo.store.data_dir if self._repo and getattr(self._repo, "store", None) else None
+        try:
+            watch_syms = [r["symbol"] for r in watchlist.list_symbols() if r.get("symbol")]
+        except Exception:  # noqa: BLE001
+            watch_syms = []
+        ordered = swing_cards.ordered_realtime_symbols(data_dir, watch_syms) if data_dir else watch_syms
+        top = ordered[:5]
+        self._watchlist_quota_symbols = list(top)
+        if not top:
+            return None
+        try:
+            resp = tf.quotes.get(symbols=top) or []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("自选实时行情拉取失败: %s", exc)
+            return None
+        records = []
+        for q in resp:
+            ext = q.get("ext") or {}
+            last_price = q.get("last_price")
+            prev_close = q.get("prev_close")
+            change_amount = ext.get("change_amount")
+            change_pct = ext.get("change_pct")
+            if change_amount is None and last_price is not None and prev_close is not None:
+                change_amount = float(last_price) - float(prev_close)
+            if change_pct is None and change_amount is not None and prev_close not in (None, 0):
+                change_pct = float(change_amount) / float(prev_close)
+            records.append({
+                "symbol": q.get("symbol"),
+                "name": q.get("name") or ext.get("name"),
+                "last_price": last_price,
+                "prev_close": prev_close,
+                "open": q.get("open"),
+                "high": q.get("high"),
+                "low": q.get("low"),
+                "volume": q.get("volume"),
+                "amount": q.get("amount"),
+                "change_pct": change_pct,
+                "change_amount": change_amount,
+                "amplitude": ext.get("amplitude"),
+                "turnover_rate": ext.get("turnover_rate"),
+                "timestamp": q.get("timestamp"),
+                "session": q.get("session"),
+            })
+        if not records:
+            return None
+        return self._process_full_market_records(
+            records,
+            t0=t0,
+            now_ts=now_ts,
+            final_boundary_ms=final_boundary_ms,
+            partial_assets={"stock", "etf"},
+            replace_index_cache=False,
+        )
+
+    def _evaluate_swing(self, daily_df: pl.DataFrame, quote_extra: pl.DataFrame | None) -> None:
+        """波段两档提醒：盘中用最高/最低/现价，收盘后改结构状态。失败不影响主监控。"""
+        if self._app_state is None or daily_df is None or daily_df.is_empty():
+            return
+        try:
+            from app.services import swing_alerts
+            from app.services.alert_store import append_many
+
+            data_dir = self._app_state.repo.store.data_dir
+            quotes = {}
+            cols = [c for c in ("symbol", "close", "high", "low", "volume", "open") if c in daily_df.columns]
+            for row in daily_df.select(cols).to_dicts():
+                quotes[row["symbol"]] = row
+            alerts = swing_alerts.evaluate_store(data_dir, quotes)
+            if not alerts:
+                return
+            append_many(data_dir, alerts)
+            self._broadcast_alerts(alerts)
+            self._maybe_send_system_notifications(alerts)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("波段关键位评估失败 (不影响监控): %s", exc)
 
     def _fetch_full_market_quotes(
         self, final_boundary_ms: int | None = None

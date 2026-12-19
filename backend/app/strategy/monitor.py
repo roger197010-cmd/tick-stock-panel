@@ -467,9 +467,19 @@ class MonitorRuleEngine:
         读到装载了一半的规则表。
         """
         new_rules: dict[str, dict] = {}
+        skip_legacy_lots = False
+        try:
+            from app.services.preferences import get_legacy_lot_alerts_enabled
+            skip_legacy_lots = not get_legacy_lot_alerts_enabled()
+        except Exception:  # noqa: BLE001 -- 偏好读取失败时保持旧行为，避免监控整体停摆
+            skip_legacy_lots = False
         for r in rules:
-            if r.get("enabled") is not False:
-                new_rules[r["id"]] = r
+            if r.get("enabled") is False:
+                continue
+            # 默认关闭批次固定%止盈止损/到期提醒，避免超短噪音打断波段纪律
+            if skip_legacy_lots and r.get("lot_id"):
+                continue
+            new_rules[r["id"]] = r
         changed_ids = {
             rule_id
             for rule_id, rule in new_rules.items()
