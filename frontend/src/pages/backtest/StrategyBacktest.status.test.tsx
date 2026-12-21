@@ -37,6 +37,11 @@ vi.mock('@/lib/api', () => ({
   regimeRecompute: vi.fn(async () => ({ ok: true, computed: 0 })),
   strategySaveConfig: vi.fn(async () => ({ ok: true })),
   researchCandidateCreate: vi.fn(async () => ({})),
+  backtestDataHealth: vi.fn(async () => ({
+    status: 'green', status_label: '正常', start: '2026-01-01', end: '2026-03-01',
+    asset_type: 'stock', findings: [],
+  })),
+  pipelineAdjFactorRun: vi.fn(async () => ({ job_id: 'job', reused: false })),
   },
   REGIME_STATE_LABELS: { strong: '强势' } as Record<string, string>,
   REGIME_STATE_COLORS: {} as Record<string, string>,

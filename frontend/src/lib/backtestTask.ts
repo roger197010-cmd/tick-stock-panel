@@ -223,6 +223,12 @@ export function startBacktest(params: {
   entry_filters?: EntryFilters
   filter_data_version?: string
   audit_future_leak?: boolean
+  oos_mode?: 'off' | 'auto_3m' | 'custom'
+  oos_split_date?: string | null
+  accept_max_drawdown?: number
+  accept_min_profit_factor?: number
+  accept_min_trades?: number
+  accept_stop_loss_pct?: number
   /** 重跑标记。每次主动提交生成请求编号，预检、重连和取消共用同一编号。 */
   force?: boolean
 }): void {
@@ -266,6 +272,12 @@ export function startBacktest(params: {
     entry_filters: params.entry_filters ? JSON.stringify(params.entry_filters) : undefined,
     filter_data_version: params.filter_data_version,
     audit_future_leak: params.audit_future_leak === false ? false : undefined,
+    oos_mode: params.oos_mode && params.oos_mode !== 'off' ? params.oos_mode : undefined,
+    oos_split_date: params.oos_mode === 'custom' ? params.oos_split_date ?? undefined : undefined,
+    accept_max_drawdown: params.accept_max_drawdown,
+    accept_min_profit_factor: params.accept_min_profit_factor,
+    accept_min_trades: params.accept_min_trades,
+    accept_stop_loss_pct: params.accept_stop_loss_pct,
     request_id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${id}-${Math.random().toString(36).slice(2)}`,
     force: params.force ? 1 : undefined,
   })

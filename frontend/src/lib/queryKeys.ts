@@ -114,6 +114,8 @@ export const QK = {
 
   // Backtest
   backtestStatus:       ['backtest-status'] as const,
+  backtestDataHealth:   (start: string, end: string, symbols: string, assetType: string) =>
+                          ['backtest-data-health', start, end, symbols, assetType] as const,
   backtestCandidates:   ['backtest-candidates'] as const,
   factorColumns:        ['backtest-factor-columns'] as const,
   factorLibrary:        (assetType: string) => ['factors-library', assetType] as const,

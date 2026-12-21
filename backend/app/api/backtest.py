@@ -78,6 +78,36 @@ def status():
     return {"available": True}
 
 
+@router.get("/data-health")
+def backtest_data_health(
+    request: Request,
+    start: date,
+    end: date,
+    symbols: str | None = None,
+    asset_type: str = "stock",
+):
+    """回测前数据体检：除权覆盖、假暴跌、缺日、坏K线、市场环境空白。"""
+    from app.services.backtest_data_health import audit_backtest_data
+
+    if start > end:
+        raise HTTPException(status_code=400, detail="开始日期不能晚于结束日期")
+    repo = request.app.state.repo
+    symbol_list = [s.strip() for s in symbols.split(",") if s.strip()] if symbols else None
+    earliest = None
+    try:
+        earliest = repo.earliest_daily_date()
+    except Exception:  # noqa: BLE001
+        earliest = None
+    return audit_backtest_data(
+        repo.store.data_dir,
+        start=start,
+        end=end,
+        symbols=symbol_list,
+        asset_type=asset_type if asset_type in {"stock", "etf"} else "stock",
+        earliest_daily=earliest,
+    )
+
+
 # ================================================================
 # 信号回测 (现有接口，保持不变)
 # ================================================================
@@ -380,6 +410,12 @@ class StrategyBacktestRequest(BaseModel):
     entry_filters: EntryFilters | None = None
     filter_data_version: Digest | None = None
     audit_future_leak: bool = True
+    oos_mode: Literal["off", "auto_3m", "custom"] = "off"
+    oos_split_date: date | None = None
+    accept_max_drawdown: float = Field(0.20, ge=0.01, le=0.80)
+    accept_min_profit_factor: float = Field(1.3, ge=0.1, le=10.0)
+    accept_min_trades: int = Field(15, ge=1, le=500)
+    accept_stop_loss_pct: float = Field(0.08, ge=0.01, le=0.50)
 
 
 def _guard_minute_strategy_backtest(
@@ -471,6 +507,12 @@ def strategy_run(req: StrategyBacktestRequest, request: Request):
         entry_filters=req.entry_filters,
         filter_data_version=req.filter_data_version,
         audit_future_leak=req.audit_future_leak,
+        oos_mode=req.oos_mode,
+        oos_split_date=req.oos_split_date,
+        accept_max_drawdown=req.accept_max_drawdown,
+        accept_min_profit_factor=req.accept_min_profit_factor,
+        accept_min_trades=req.accept_min_trades,
+        accept_stop_loss_pct=req.accept_stop_loss_pct,
     )
     task = make_worker_task("backtest", settings.data_dir, cfg)
     from app.services.heavy_job_limiter import shared_heavy_job_limiter
@@ -672,6 +714,12 @@ def _make_job_key(
     filter_data_version: str | None = None,
     request_id: str | None = None,
     audit_future_leak: bool = True,
+    oos_mode: str = "off",
+    oos_split_date: str | None = None,
+    accept_max_drawdown: float = 0.20,
+    accept_min_profit_factor: float = 1.3,
+    accept_min_trades: int = 15,
+    accept_stop_loss_pct: float = 0.08,
 ) -> str:
     raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{asset_type}|{minute_fill}|{regime_filter}|{position_policy}|{position_policy_params}|force={force}"
     if price_basis != "qfq":
@@ -682,6 +730,18 @@ def _make_job_key(
         raw += f"|snapshot={snapshot}"
     if entry_filters or filter_data_version or request_id:
         raw += "|" + json.dumps([entry_filters, filter_data_version, request_id])
+    if oos_mode and oos_mode != "off":
+        raw += f"|oos={oos_mode}|{oos_split_date or ''}"
+    if (
+        accept_max_drawdown != 0.20
+        or accept_min_profit_factor != 1.3
+        or accept_min_trades != 15
+        or accept_stop_loss_pct != 0.08
+    ):
+        raw += (
+            f"|gate={accept_max_drawdown}|{accept_min_profit_factor}|"
+            f"{accept_min_trades}|{accept_stop_loss_pct}"
+        )
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
 
@@ -719,6 +779,12 @@ async def strategy_stream(
     filter_data_version: Digest | None = None,
     request_id: Annotated[str | None, Query(pattern=r"^[a-zA-Z0-9_-]{1,80}$")] = None,
     audit_future_leak: bool = True,
+    oos_mode: str = "off",
+    oos_split_date: str | None = None,
+    accept_max_drawdown: float = 0.20,
+    accept_min_profit_factor: float = 1.3,
+    accept_min_trades: int = 15,
+    accept_stop_loss_pct: float = 0.08,
 ):
     """SSE 流式策略回测: 实时推送进度, 完成后推送结果, 支持重连 (刷新/切页后恢复)。
 
@@ -749,8 +815,11 @@ async def strategy_stream(
     try:
         end_date = date.fromisoformat(end) if end else cn_today()
         start_date = date.fromisoformat(start) if start else None
+        split_date = date.fromisoformat(oos_split_date) if oos_split_date else None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"日期格式错误: {e}") from e
+    if oos_mode not in {"off", "auto_3m", "custom"}:
+        raise HTTPException(status_code=400, detail="留考卷模式无效")
     if start_date is None:
         # 空 start = 全部历史: 用本地最早日K日期, 查不到再回退到默认窗口
         earliest = request.app.state.repo.earliest_daily_date()
@@ -784,6 +853,12 @@ async def strategy_stream(
         filter_data_version=filter_data_version,
         request_id=request_id,
         audit_future_leak=audit_future_leak,
+        oos_mode=oos_mode,
+        oos_split_date=oos_split_date,
+        accept_max_drawdown=accept_max_drawdown,
+        accept_min_profit_factor=accept_min_profit_factor,
+        accept_min_trades=accept_min_trades,
+        accept_stop_loss_pct=accept_stop_loss_pct,
     )
 
     _cleanup_stale_jobs()
@@ -857,6 +932,12 @@ async def strategy_stream(
                 entry_filters=extension_filters,
                 filter_data_version=filter_data_version,
                 audit_future_leak=audit_future_leak,
+                oos_mode=oos_mode if oos_mode in {"off", "auto_3m", "custom"} else "off",
+                oos_split_date=split_date,
+                accept_max_drawdown=accept_max_drawdown,
+                accept_min_profit_factor=accept_min_profit_factor,
+                accept_min_trades=accept_min_trades,
+                accept_stop_loss_pct=accept_stop_loss_pct,
             )
 
             def _run_backtest():

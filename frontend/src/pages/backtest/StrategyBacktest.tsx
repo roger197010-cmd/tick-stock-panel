@@ -8,6 +8,7 @@ import {
   api,
   type BacktestPriceBasis,
   type StrategyBacktestResult,
+  type BacktestDataHealth,
   type ResearchCandidate,
   type StrategyBacktestTrade,
   type StrategyDetail,
@@ -48,6 +49,8 @@ import { strategyResultCandidate } from './researchCandidates'
 import type { EntryFilters, ExtensionEntryCondition, MarketFilterSource } from '@/lib/entryFilterTypes'
 import { EntryFilterSettings } from './components/EntryFilterSettings'
 import { BacktestEvidencePanel } from './components/BacktestEvidencePanel'
+import { DataHealthCard } from './components/DataHealthCard'
+import { AcceptanceBanner } from './components/AcceptanceBanner'
 import { buildDailyNavItems, buildTradeKeyMap, buildTradesNavItems, type TradeNavItem } from './tradeNav'
 
 const formatDate = (date: Date) => date.toISOString().slice(0, 10)
@@ -1065,6 +1068,14 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
   )
   const [entryFilters, setEntryFilters] = useState<EntryFilters>(saved?.entryFilters ?? { market: [], stocks: [] })
   const [auditFutureLeak, setAuditFutureLeak] = useState<boolean>(saved?.auditFutureLeak ?? true)
+  const [oosMode, setOosMode] = useState<'off' | 'auto_3m' | 'custom'>(saved?.oosMode ?? 'auto_3m')
+  const [oosSplitDate, setOosSplitDate] = useState(saved?.oosSplitDate ?? '')
+  const [acceptMaxDrawdown, setAcceptMaxDrawdown] = useState(saved?.acceptMaxDrawdown ?? '20')
+  const [acceptMinProfitFactor, setAcceptMinProfitFactor] = useState(saved?.acceptMinProfitFactor ?? '1.3')
+  const [acceptMinTrades, setAcceptMinTrades] = useState(saved?.acceptMinTrades ?? '15')
+  const [acceptStopLossPct, setAcceptStopLossPct] = useState(saved?.acceptStopLossPct ?? '8')
+  const [healthAck, setHealthAck] = useState(false)
+  const [adjBackfillPending, setAdjBackfillPending] = useState(false)
   const [entryFiltersOpen, setEntryFiltersOpen] = useState(false)
   const entryFilterPanelId = useId()
   const entryFilterTrigger = useRef<HTMLButtonElement>(null)
@@ -1328,6 +1339,12 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
         marketFilterSource,
         entryFilters,
         auditFutureLeak,
+        oosMode,
+        oosSplitDate,
+        acceptMaxDrawdown,
+        acceptMinProfitFactor,
+        acceptMinTrades,
+        acceptStopLossPct,
         params: strategyParams,
         overrides,
         strategyConfigSignature: strategyDetail.data
@@ -1383,7 +1400,18 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
     && (lastFilterConfig?.asset_type ?? 'stock') === assetType
     && lastFilterConfig?.snapshot?.snapshot_id === snapshotInput?.ref.snapshot_id
     ? lastFilterConfig?.filter_data_version as string | undefined : undefined
+  const healthRangeReady = Boolean(start && end)
+  const dataHealth = useQuery({
+    queryKey: QK.backtestDataHealth(start || '', end || '', symbols, assetType),
+    queryFn: () => api.backtestDataHealth({ start, end, symbols: symbols || null, asset_type: assetType }),
+    enabled: healthRangeReady && !snapshotInput,
+    staleTime: 30_000,
+    retry: false,
+  })
+  const healthReport = dataHealth.data as BacktestDataHealth | undefined
+  const healthBlocksRun = healthReport?.status === 'red' && !healthAck
   const canRun = !dynamicProblem && !filterProblem && !!selectedStrategy && !strategyDetail.isLoading && !backtestDataUnavailable
+    && !healthBlocksRun
     && (!snapshotInput || (!!strategyDetail.data && !isMinuteStrategy && !isPostAuction))
   const handleRun = (force = false, useLatest = false) => {
     if (!canRun || !selectedStrategy) return
@@ -1426,6 +1454,12 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
       filter_data_version: useLatest ? undefined
         : candidateFilterVersion ?? (force ? previousFilterVersion : undefined),
       audit_future_leak: auditFutureLeak,
+      oos_mode: oosMode,
+      oos_split_date: oosMode === 'custom' ? (oosSplitDate || null) : null,
+      accept_max_drawdown: Number(acceptMaxDrawdown) / 100,
+      accept_min_profit_factor: Number(acceptMinProfitFactor) || 1.3,
+      accept_min_trades: Number(acceptMinTrades) || 15,
+      accept_stop_loss_pct: Number(acceptStopLossPct) / 100,
       force,
     })
   }
@@ -2157,6 +2191,75 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
           )}
         </div>
 
+        {!snapshotInput && (
+          <DataHealthCard
+            health={healthReport}
+            loading={dataHealth.isFetching}
+            error={dataHealth.error ? String((dataHealth.error as Error).message || dataHealth.error) : null}
+            onRefresh={() => { setHealthAck(false); void dataHealth.refetch() }}
+            backfillPending={adjBackfillPending}
+            onBackfill={() => {
+              setAdjBackfillPending(true)
+              api.pipelineAdjFactorRun().then(() => {
+                toast('已开始补齐历史除权。完成后请到数据页确认，再重新体检。', 'success')
+              }).catch(err => {
+                toast(`补齐失败 · ${String((err as Error)?.message || err)}`, 'error')
+              }).finally(() => setAdjBackfillPending(false))
+            }}
+          />
+        )}
+
+        <div className="rounded-btn border border-border bg-surface p-2.5 space-y-2">
+          <div className="text-xs font-medium text-foreground">留考卷（样本外验证）</div>
+          <p className="text-[10px] leading-4 text-muted">前面一段时间用来调规则，最后一段锁死当考卷。推荐留出最后 3 个月。</p>
+          <div className="grid grid-cols-3 gap-1">
+            {([
+              ['off', '关闭'],
+              ['auto_3m', '最后3个月'],
+              ['custom', '自定日期'],
+            ] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setOosMode(value)}
+                className={`rounded-btn px-1.5 py-1 text-[10px] ${oosMode === value ? 'bg-accent text-white' : 'bg-base text-secondary hover:text-foreground'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {oosMode === 'custom' && (
+            <DatePicker
+              value={oosSplitDate}
+              onChange={setOosSplitDate}
+              min={start || undefined}
+              max={end || undefined}
+              placeholder="考卷从哪天开始"
+              className="w-full"
+              buttonClassName="w-full justify-start"
+            />
+          )}
+        </div>
+
+        <div className="rounded-btn border border-border bg-surface p-2.5 space-y-2">
+          <div className="text-xs font-medium text-foreground">策略及格线</div>
+          <p className="text-[10px] leading-4 text-muted">事先定好标准，回测后直接告诉你通过还是建议淘汰。数字都按扣费后计算。</p>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-[10px] text-secondary">最大回撤不超过 %
+              <input className={`${INPUT_CLS} mt-1`} type="number" min={1} max={80} value={acceptMaxDrawdown} onChange={e => setAcceptMaxDrawdown(e.target.value)} />
+            </label>
+            <label className="text-[10px] text-secondary">盈亏比至少
+              <input className={`${INPUT_CLS} mt-1`} type="number" min={0.1} step={0.1} value={acceptMinProfitFactor} onChange={e => setAcceptMinProfitFactor(e.target.value)} />
+            </label>
+            <label className="text-[10px] text-secondary">最少交易笔数
+              <input className={`${INPUT_CLS} mt-1`} type="number" min={1} value={acceptMinTrades} onChange={e => setAcceptMinTrades(e.target.value)} />
+            </label>
+            <label className="text-[10px] text-secondary">单笔大亏线 %
+              <input className={`${INPUT_CLS} mt-1`} type="number" min={1} max={50} value={acceptStopLossPct} onChange={e => setAcceptStopLossPct(e.target.value)} />
+            </label>
+          </div>
+        </div>
+
         {/* 成交与复权口径 */}
         <div className="space-y-2.5 rounded-btn border border-border bg-surface p-2.5">
           <div className="text-xs font-medium text-foreground">成交口径</div>
@@ -2347,6 +2450,12 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>缺少{backtestDataLabel}，请先在数据页面同步日K并完成指标计算。</span>
             </div>
+          )}
+          {healthReport?.status === 'red' && (
+            <label className="flex cursor-pointer items-start gap-2 rounded-btn border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11px] leading-4 text-danger">
+              <input type="checkbox" checked={healthAck} onChange={e => setHealthAck(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>数据体检未通过。我已看过问题，仍要回测（结果可能不准）。</span>
+            </label>
           )}
 
           {filterProblem && (
@@ -2964,6 +3073,8 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
               </div>
             )}
 
+            <AcceptanceBanner acceptance={result.acceptance} oos={result.oos} />
+
             {/* 统计卡片: 核心指标 + 次级指标 */}
             <div className="space-y-2.5 rounded-card border border-border bg-surface p-3.5">
               <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -3200,6 +3311,9 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
                                 {t.name || t.symbol}
                               </div>
                               <div className="mt-0.5 font-mono text-[11px] text-muted">{t.symbol}</div>
+                              {t.sample_period_label && t.sample_period !== 'full' && (
+                                <div className="mt-0.5 text-[10px] text-secondary">{t.sample_period_label}</div>
+                              )}
                             </td>
                             <td className="px-4 py-2.5">
                               <TradeLegCell trade={t} side="buy" signalNames={signalNames} />

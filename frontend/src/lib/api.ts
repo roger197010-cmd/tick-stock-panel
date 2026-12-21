@@ -2023,6 +2023,75 @@ export interface StrategyBacktestTrade {
   blocked_exit_days?: number
   entry_signal_id?: string | null
   exit_signal_id?: string | null
+  sample_period?: 'full' | 'train' | 'exam'
+  sample_period_label?: string
+}
+
+export interface BacktestDataHealthFinding {
+  key: string
+  level: 'green' | 'amber' | 'red'
+  title: string
+  detail: string
+  samples: unknown[]
+}
+
+export interface BacktestDataHealth {
+  status: 'green' | 'amber' | 'red'
+  status_label: string
+  start: string
+  end: string
+  asset_type: string
+  findings: BacktestDataHealthFinding[]
+  adj_coverage?: {
+    rows: number
+    min_date: string | null
+    max_date: string | null
+    unique_dates: number
+    incomplete: boolean
+    reason: string
+  }
+}
+
+export interface BacktestPeriodStats {
+  total_return?: number | null
+  max_drawdown?: number | null
+  profit_factor?: number | null
+  n_trades?: number | null
+  win_rate?: number | null
+  start?: string
+  end?: string
+}
+
+export interface BacktestOosReport {
+  enabled: boolean
+  mode: string
+  split_date: string | null
+  train_start?: string
+  train_end?: string
+  exam_start?: string | null
+  exam_end?: string | null
+  reason?: string
+  full?: BacktestPeriodStats | null
+  train?: BacktestPeriodStats | null
+  exam?: BacktestPeriodStats | null
+}
+
+export interface BacktestAcceptanceItem {
+  key: string
+  label: string
+  passed: boolean
+  warning?: boolean
+  detail: string
+}
+
+export interface BacktestAcceptance {
+  passed: boolean
+  verdict: string
+  verdict_source: string
+  verdict_source_label: string
+  summary: string
+  full: { passed: boolean; items: BacktestAcceptanceItem[] }
+  exam?: { passed: boolean; items: BacktestAcceptanceItem[] } | null
 }
 
 export interface BacktestEvidenceCheck {
@@ -2131,6 +2200,8 @@ export interface StrategyBacktestResult {
   elapsed_ms: number
   error: string | null
   evidence?: BacktestEvidence | null
+  oos?: BacktestOosReport | null
+  acceptance?: BacktestAcceptance | null
 }
 
 // ===== Settings =====
@@ -4325,6 +4396,12 @@ export const api = {
   strategyBacktestEvidence: (runId: string) =>
     request<BacktestEvidence>(`/api/backtest/strategy/runs/${encodeURIComponent(runId)}/evidence`),
 
+  backtestDataHealth: (params: { start: string; end: string; symbols?: string | null; asset_type?: string }) => {
+    const qs = new URLSearchParams({ start: params.start, end: params.end, asset_type: params.asset_type ?? 'stock' })
+    if (params.symbols) qs.set('symbols', params.symbols)
+    return request<BacktestDataHealth>(`/api/backtest/data-health?${qs}`, { timeoutMs: 120_000, quiet: true })
+  },
+
   strategyBacktestRun: (payload: {
     strategy_id: string
     symbols?: string[] | null
@@ -4348,6 +4425,12 @@ export const api = {
     minute_fill?: boolean
     price_basis?: BacktestPriceBasis
     audit_future_leak?: boolean
+    oos_mode?: 'off' | 'auto_3m' | 'custom'
+    oos_split_date?: string | null
+    accept_max_drawdown?: number
+    accept_min_profit_factor?: number
+    accept_min_trades?: number
+    accept_stop_loss_pct?: number
   }) =>
     request<StrategyBacktestResult>('/api/backtest/strategy/run', {
       method: 'POST',

@@ -680,6 +680,13 @@ class StrategyBacktestConfig:
     snapshot: DailySnapshotRef | None = None
     audit_future_leak: bool = True
     entry_execution: Literal["post_auction"] | None = None
+    # 样本外验证: off / auto_3m / custom。默认关闭以兼容旧请求; 页面默认推荐开启。
+    oos_mode: Literal["off", "auto_3m", "custom"] = "off"
+    oos_split_date: date | None = None
+    accept_max_drawdown: float = 0.20
+    accept_min_profit_factor: float = 1.3
+    accept_min_trades: int = 15
+    accept_stop_loss_pct: float = 0.08
 
     def __post_init__(self) -> None:
         if self.price_basis not in ("qfq", "hfq", "dynamic"):
@@ -688,6 +695,12 @@ class StrategyBacktestConfig:
             self.entry_fill = self.matching
         if self.exit_fill is None:
             self.exit_fill = self.matching
+        if self.oos_mode not in ("off", "auto_3m", "custom"):
+            self.oos_mode = "off"
+        self.accept_max_drawdown = abs(float(self.accept_max_drawdown or 0.20))
+        self.accept_min_profit_factor = float(self.accept_min_profit_factor or 1.3)
+        self.accept_min_trades = max(1, int(self.accept_min_trades or 15))
+        self.accept_stop_loss_pct = abs(float(self.accept_stop_loss_pct or 0.08))
 
 
 def _resolve_position_policy(
@@ -729,6 +742,8 @@ class StrategyBacktestResult:
     elapsed_ms: float = 0.0
     error: str | None = None
     evidence: dict | None = None
+    oos: dict | None = None
+    acceptance: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -1370,6 +1385,7 @@ class StrategyBacktestService:
         except (OSError, ValueError):
             result.evidence["persistence"] = {"status": "error", "error": "版本记录未能保存，请导出本次报告"}
         result.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        _attach_reliability(result, config, data_dir)
         return result
 
     def run(
@@ -3420,6 +3436,12 @@ class StrategyBacktestService:
             **({"entry_filters": c.entry_filters.model_dump()} if c.entry_filters and c.entry_filters.enabled else {}),
             **({"filter_data_version": c.filter_data_version} if c.filter_data_version else {}),
             **({"audit_future_leak": False} if not c.audit_future_leak else {}),
+            "oos_mode": c.oos_mode,
+            **({"oos_split_date": str(c.oos_split_date)} if c.oos_split_date else {}),
+            "accept_max_drawdown": c.accept_max_drawdown,
+            "accept_min_profit_factor": c.accept_min_profit_factor,
+            "accept_min_trades": c.accept_min_trades,
+            "accept_stop_loss_pct": c.accept_stop_loss_pct,
         }
 
     @staticmethod
@@ -3437,3 +3459,58 @@ class StrategyBacktestService:
             universe_mask=universe_mask, factor_snapshot=factor_snapshot,
             materialize=materialize_scoring_columns, value_expr=scoring_value_expr,
         )
+
+
+def _attach_reliability(result: StrategyBacktestResult, config: StrategyBacktestConfig, data_dir: Path) -> None:
+    """正式回测结束后附加留考卷分期和及格线。失败或取消时不改原结果。"""
+    if result.error or not result.equity_curve:
+        return
+    from app.backtest.acceptance import evaluate_acceptance
+    from app.backtest.oos_split import build_oos_report
+    from app.services.backtest_data_health import audit_backtest_data, cliff_key_set
+
+    oos_report, labeled = build_oos_report(
+        start=config.start,
+        end=config.end,
+        mode=config.oos_mode,
+        custom_split=config.oos_split_date,
+        equity_curve=result.equity_curve,
+        trades=result.trades,
+        full_stats=result.stats or {},
+    )
+    if oos_report.get("enabled"):
+        result.trades = labeled
+    result.oos = oos_report
+
+    cliff_keys: set[tuple[str, str]] = set()
+    try:
+        health = audit_backtest_data(
+            data_dir,
+            start=config.start,
+            end=config.end,
+            symbols=config.symbols,
+            asset_type=config.asset_type,
+        )
+        cliff_keys = cliff_key_set(health)
+        result.stats = {**(result.stats or {}), "data_health_status": health.get("status")}
+    except Exception:  # noqa: BLE001
+        health = None
+
+    stop = config.accept_stop_loss_pct
+    overrides = config.overrides or {}
+    if overrides.get("stop_loss") is not None:
+        try:
+            stop = abs(float(overrides["stop_loss"]))
+        except (TypeError, ValueError):
+            pass
+    result.acceptance = evaluate_acceptance(
+        full_stats=result.stats or {},
+        oos_report=oos_report,
+        trades=result.trades,
+        equity_curve=result.equity_curve,
+        max_drawdown=config.accept_max_drawdown,
+        min_profit_factor=config.accept_min_profit_factor,
+        min_trades=config.accept_min_trades,
+        stop_loss_pct=stop,
+        cliff_keys=cliff_keys,
+    )
