@@ -1,6 +1,6 @@
 name: 桌面客户端发布
 
-# 触发方式: 手动 (workflow_dispatch)。
+# 触发方式: 手动 (workflow_dispatch), 以及仓库所有者评论 `/release v0.5.5 windows`。
 # 在 GitHub Actions 页面点 "Run workflow", 选择要构建的平台 + 版本号,
 # 构建完成后自动创建/更新 Release 并上传安装包。
 #
@@ -12,6 +12,8 @@ name: 桌面客户端发布
 # 使用:
 #   gh workflow run release.yml -f version=v0.2.0 -f platforms=windows
 #   或 GitHub 网页 Actions → 桌面客户端发布 → Run workflow
+#   或由仓库所有者在 Issue/PR 下评论: /release v0.5.5 windows
+#     (等价于 version=v0.5.5, platforms=windows, verify_only=false, prerelease=false)
 on:
   workflow_dispatch:
     inputs:
@@ -35,13 +37,63 @@ on:
         description: '是否为预发布 (勾选则标记为 Pre-release)'
         type: boolean
         default: false
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: write   # 创建 Release 需要写权限
 
 jobs:
+  # issue_comment 没有 workflow_dispatch inputs。仅当评论来自仓库所有者、
+  # 发生在 Issue/PR 上、且去掉首尾空白后恰好等于发布口令时, 才放行后续发布作业。
+  # GitHub 表达式没有 trim(), 所以在独立作业里用环境变量安全地去掉空白。
+  guard-release-comment:
+    if: github.event_name == 'issue_comment'
+    runs-on: ubuntu-latest
+    outputs:
+      allowed: ${{ steps.guard.outputs.allowed }}
+    steps:
+      - id: guard
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          IS_PULL_REQUEST: ${{ github.event.issue.pull_request != null }}
+        run: |
+          python3 - <<'PY'
+          import os
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          body = os.environ.get("COMMENT_BODY", "")
+          association = os.environ.get("AUTHOR_ASSOCIATION", "")
+          issue_number = os.environ.get("ISSUE_NUMBER", "")
+          is_pull_request = os.environ.get("IS_PULL_REQUEST", "")
+          on_issue_or_pr = bool(issue_number) and (
+              is_pull_request == "true" or is_pull_request == "false"
+          )
+          allowed = (
+              event_name == "issue_comment"
+              and on_issue_or_pr
+              and association == "OWNER"
+              and body.strip() == "/release v0.5.5 windows"
+          )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"allowed={'true' if allowed else 'false'}\n")
+          print("release comment accepted" if allowed else "release comment skipped")
+          PY
+
   # 第一步: 过滤出本次要构建的平台
   prepare:
+    needs: [guard-release-comment]
+    if: >-
+      ${{
+        !cancelled() &&
+        (
+          github.event_name == 'workflow_dispatch' ||
+          needs.guard-release-comment.outputs.allowed == 'true'
+        )
+      }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.filter.outputs.matrix }}
@@ -55,17 +107,21 @@ jobs:
         run: python3 scripts/check_distribution.py --sources
 
       - id: filter
+        env:
+          # issue_comment 没有 inputs, 回落到与手动 dispatch 相同的 v0.5.5 / windows
+          RELEASE_VERSION: ${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}
+          RELEASE_PLATFORMS: ${{ case(github.event_name == 'issue_comment', 'windows', github.event.inputs.platforms) }}
         run: |
           # 版本号唯一权威 = frontend/package.json (安装包、页面显示、更新检查同源)。
           # 发版输入与它不一致直接失败, 防止 tag/安装包/页面三处版本漂移。
           PKG_VER=$(python3 -c "import json; print(json.load(open('frontend/package.json'))['version'])")
-          REQ_VER='${{ github.event.inputs.version }}'
+          REQ_VER="$RELEASE_VERSION"
           if [ "v$PKG_VER" != "$REQ_VER" ]; then
             echo "::error::版本不一致: 发版输入 $REQ_VER, frontend/package.json 为 v$PKG_VER。请以 frontend/package.json 为准, 统一版本号后再发版。"
             exit 1
           fi
 
-          REQUESTED="${{ github.event.inputs.platforms }}"
+          REQUESTED="$RELEASE_PLATFORMS"
           # macOS 仅构建 ARM64 (Apple Silicon), 不构建 Intel:
           #   1) GitHub 最后一个原生 Intel runner (macos-13) 已于 2025-12-04 退役;
           #   2) 项目依赖 polars, 而 polars 自 1.33 起移除了 macOS x86_64 原生 wheel
@@ -74,10 +130,10 @@ jobs:
           ALL='[{"os":"windows-latest","artifact":"TSP-Setup-x64.exe","platform":"windows"},{"os":"macos-26","artifact":"TSP-macos-arm64.dmg","platform":"macos","arch":"arm64"},{"os":"ubuntu-24.04","artifact":"TSP-linux-x64.tar.gz","platform":"linux"}]'
           # 按 input 过滤平台 (macos → arm64 单项)
           python3 -c "
-          import json, sys
-          requested = '${{ github.event.inputs.platforms }}'.split(',')
+          import json, os, sys
+          requested = os.environ['RELEASE_PLATFORMS'].split(',')
           requested = [r.strip() for r in requested if r.strip()]
-          ver = '${{ github.event.inputs.version }}'.lstrip('v')  # v0.3.3 → 0.3.3
+          ver = os.environ['RELEASE_VERSION'].lstrip('v')  # v0.3.3 → 0.3.3
           all_platforms = json.loads('''$ALL''')
           selected = [p for p in all_platforms if p['platform'] in requested]
           # 产物文件名带版本号 (TSP-Setup-x64-0.3.3.exe): 用户下载后一眼可辨版本。
@@ -319,7 +375,7 @@ jobs:
           TARGET_PLATFORM: ${{ matrix.platform }}
           DESKTOP_ARTIFACT: ${{ matrix.artifact }}
           DESKTOP_VERSION: ${{ needs.prepare.outputs.ver }}
-          WINDOWS_UPGRADE_FROM: ${{ inputs.verify_only && inputs.upgrade_from || '' }}
+          WINDOWS_UPGRADE_FROM: ${{ case(github.event_name == 'issue_comment', '', inputs.verify_only && inputs.upgrade_from || '') }}
         run: |
           set -euo pipefail
           verification=$(mktemp -d)
@@ -464,26 +520,26 @@ jobs:
           path: ${{ matrix.artifact }}
 
       - name: 上传到 GitHub Release
-        if: ${{ !inputs.verify_only }}
+        if: ${{ !case(github.event_name == 'issue_comment', false, inputs.verify_only) }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.version }}
-          name: ${{ github.event.inputs.version }}
+          tag_name: ${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}
+          name: ${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}
           files: ${{ matrix.artifact }}
-          prerelease: ${{ github.event.inputs.prerelease }}
+          prerelease: ${{ case(github.event_name == 'issue_comment', false, github.event.inputs.prerelease) }}
           generate_release_notes: true   # 自动从 commit 生成 changelog
           body: |
-            ## 桌面客户端 ${{ github.event.inputs.version }}
+            ## 桌面客户端 ${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}
 
-            [本版变化与升级说明](https://github.com/${{ github.repository }}/blob/${{ github.event.inputs.version }}/docs/release-${{ github.event.inputs.version }}.md)
+            [本版变化与升级说明](https://github.com/${{ github.repository }}/blob/${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}/docs/release-${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}.md)
 
             ### ⬇️ 下载
 
             | 平台 | 文件 | 下载 |
             | :--- | :--- | :--- |
-            | **Windows x64** | `TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event.inputs.version }}/TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe) |
-            | **macOS (Apple Silicon / M 系列芯片)** | `TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event.inputs.version }}/TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg) |
-            | **Linux** | `TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event.inputs.version }}/TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz) |
+            | **Windows x64** | `TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}/TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe) |
+            | **macOS (Apple Silicon / M 系列芯片)** | `TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}/TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg) |
+            | **Linux** | `TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}/TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz) |
 
             > 💡 点击「立即下载」直接获取, 无需滚动到底部附件区。
             > 🍎 **macOS 仅提供 Apple Silicon (M 系列芯片) 版本**: 点左上角  → "关于本机", 看"芯片"一项是否为 Apple; Intel 芯片 Mac 暂不支持 (上游 polars 已停止发布 Intel wheel)。
@@ -504,13 +560,13 @@ jobs:
     # fail-fast: false 时部分平台失败会让 build 整体标红, 但已成功的平台资产
     # 依然有效 — 清单照样生成 (以 Release 上实际存在的资产为准, 天然支持
     # "今天发 Windows, 明天补 mac" 的分批发布: 每次按当前 Release 全量重建)。
-    if: ${{ !inputs.verify_only && !cancelled() && needs.build.result != 'skipped' }}
+    if: ${{ !case(github.event_name == 'issue_comment', false, inputs.verify_only) && !cancelled() && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - name: 生成并上传 latest.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.inputs.version }}
+          TAG: ${{ case(github.event_name == 'issue_comment', 'v0.5.5', github.event.inputs.version) }}
         run: |
           set -euo pipefail
           mkdir -p assets && cd assets
