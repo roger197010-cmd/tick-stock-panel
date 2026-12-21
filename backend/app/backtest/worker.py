@@ -173,6 +173,11 @@ def _decode_backtest_config(payload: dict[str, Any]):
     values = dict(payload)
     values["start"] = date.fromisoformat(values["start"])
     values["end"] = date.fromisoformat(values["end"])
+    split = values.get("oos_split_date")
+    if split:
+        values["oos_split_date"] = date.fromisoformat(str(split)[:10])
+    elif "oos_split_date" in values:
+        values["oos_split_date"] = None
     if values.get("snapshot") is not None:
         from app.services.engine_jobs.daily_snapshot import DailySnapshotRef
 
@@ -206,6 +211,10 @@ def encode_backtest_config(config) -> dict[str, Any]:
     payload = asdict(config)
     payload["start"] = config.start.isoformat()
     payload["end"] = config.end.isoformat()
+    if getattr(config, "oos_split_date", None) is not None:
+        payload["oos_split_date"] = config.oos_split_date.isoformat()
+    else:
+        payload.pop("oos_split_date", None)
     snapshot = payload.pop("snapshot", None)
     if snapshot is not None:
         payload["snapshot"] = snapshot.model_dump()

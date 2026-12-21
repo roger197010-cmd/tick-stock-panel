@@ -59,9 +59,9 @@ export function AdjFactorSyncConfig({ hasCap, providerDisplay, onJobStart }: {
         <div className="flex items-start gap-1.5 text-[10px] text-muted leading-relaxed">
           <Info className="h-3 w-3 shrink-0 mt-px" />
           <span>
-            拉取除权事件(等比因子 + 分红/送转/配股明细),窗口按需钳到本地日K起点 —
-            更早的事件对已存价格零影响;因子发生变化的个股自动重算前复权,
-            仅明细回填不触发重算。幂等,可重复执行。
+            补齐本地日K区间内的全部历史除权（含分红、送转、配股）。
+            升级后如果回测里出现突然大跌，先点这里，再重新计算指标。
+            已有行情文件会保留，可重复执行。
           </span>
         </div>
         {providerDisplay == null && (

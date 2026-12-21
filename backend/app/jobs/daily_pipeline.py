@@ -402,28 +402,39 @@ def run_now(
             logger.warning("laggard detection failed: %s", e)
             stage_errors.append(f"laggard detection: {e}")
 
-    # Step 1.5: 同步除权因子 — 范围与日K拉取方式对齐
-    #   日K范围拉取(补缺口/首次) → 除权用日K范围 [daily_range_start, now]
-    #     首次会覆盖整个日K区间内的历史除权事件; 补缺口天然只增量(起点=latest_daily≈昨天)
-    #   日K实时增量/跳过(分支2/分支1) → 除权兜底拉最近 30 天, 补可能遗漏的新除权
-    #     (这两类分支不拉历史日K, 除权不能用日K范围, 只能兜底最近几日)
+    # Step 1.5: 同步除权因子
+    #   历史覆盖不足 → 从本地日K起点整段回填（升级用户 / 免费档曾只刷到当天）
+    #   日K确实在补历史缺口/首次拉取 → 与日K窗口对齐
+    #   只刷新今天或近几天 → 仍拉最近 15 天。免费档「刷新当天」会把
+    #     daily_range_start 设为今天，若除权跟着走就只会写入当天事件。
     written_adj = 0
     affected_symbols: list[str] = []
     adj_provider = _prefs.get_adj_factor_provider()
     can_sync_adj = capset.has(Cap.ADJ_FACTOR) or adj_provider != "tickflow"
     if can_sync_adj:
-        from datetime import datetime, timedelta
+        from datetime import datetime
+
+        from app.services.adj_factor_coverage import (
+            inspect_adj_factor_coverage,
+            resolve_pipeline_adj_start,
+        )
         adj_end = datetime.now()
-        if daily_range_start is not None:
-            adj_start = datetime.combine(daily_range_start, datetime.min.time())
-        else:
-            # 日K实时增量/跳过时, 除权兜底拉最近 N 天, 覆盖周末/长假/停机期间的新除权事件。
-            # 15 天: 覆盖春节/国庆最长约10天长假 + 故障恢复缓冲; sync_adj_factor 内部 merge+unique 幂等, 多拉无副作用。
-            adj_start = adj_end - timedelta(days=15)
+        earliest_daily = repo.earliest_daily_date()
+        coverage = inspect_adj_factor_coverage(repo.store.data_dir, earliest_daily)
+        adj_start, adj_window = resolve_pipeline_adj_start(
+            daily_range_start=daily_range_start,
+            today=today,
+            earliest_daily=earliest_daily,
+            coverage=coverage,
+        )
         adj_start_str = adj_start.strftime("%Y-%m-%d")
         adj_end_str = adj_end.strftime("%Y-%m-%d")
-        emit("sync_adj", 50, f"获取除权因子 [{adj_start_str} ~ {adj_end_str}]…")
-        logger.info("sync_adj: [%s ~ %s] start", adj_start_str, adj_end_str)
+        if adj_window == "backfill":
+            emit("sync_adj", 50, f"历史除权不完整，正在补齐 [{adj_start_str} ~ {adj_end_str}]…")
+            logger.info("sync_adj: historical backfill [%s ~ %s] (%s)", adj_start_str, adj_end_str, coverage.reason)
+        else:
+            emit("sync_adj", 50, f"获取除权因子 [{adj_start_str} ~ {adj_end_str}]…")
+            logger.info("sync_adj: [%s ~ %s] start (%s)", adj_start_str, adj_end_str, adj_window)
 
         def _adj_chunk_progress(cur: int, tot: int) -> None:
             emit("sync_adj", 50 + int(10 * cur / tot),

@@ -512,13 +512,16 @@ def test_dynamic_minute_delegates_execution_to_installed_engine(dynamic_minute, 
         calls.append(run)
         return run
 
-    monkeypatch.setattr(minute_strategy, "run_minute_backtest", observe)
-    result = service.run_with_evidence(cfg)
-    assert not result.error, result.error
-    run, = calls
-    assert result.trades[0]["entry_price"] == run.simulation.trades[0].entry_price
-    assert result.trades[0]["pnl_pct"] == run.simulation.trades[0].pnl_pct
-    assert result.evidence["runtime"]["tivelo_backtest"] == engine_version
+        monkeypatch.setattr(minute_strategy, "run_minute_backtest", observe)
+        result = service.run_with_evidence(cfg)
+        assert not result.error, result.error
+        # 正式回测结束后还会做成本加倍对照，可能再次进入同一引擎。
+        # 主结果仍须来自第一次、也就是带证据记录的那次执行。
+        assert calls
+        run = calls[0]
+        assert result.trades[0]["entry_price"] == run.simulation.trades[0].entry_price
+        assert result.trades[0]["pnl_pct"] == run.simulation.trades[0].pnl_pct
+        assert result.evidence["runtime"]["tivelo_backtest"] == engine_version
 
 
 def test_dynamic_minute_keeps_exchange_price_precision_at_lot_boundary(dynamic_minute):

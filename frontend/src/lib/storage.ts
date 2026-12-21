@@ -198,6 +198,12 @@ export const storage = {
     marketFilterSource?: MarketFilterSource
     entryFilters?: EntryFilters
     auditFutureLeak?: boolean
+    oosMode?: 'off' | 'auto_3m' | 'auto_30pct' | 'custom'
+    oosSplitDate?: string
+    acceptMaxDrawdown?: string
+    acceptMinProfitFactor?: string
+    acceptMinTrades?: string
+    acceptStopLossPct?: string
     params?: Record<string, any>
     overrides?: Record<string, any>
     strategyConfigSignature?: string
