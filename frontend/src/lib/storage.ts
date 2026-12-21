@@ -198,7 +198,7 @@ export const storage = {
     marketFilterSource?: MarketFilterSource
     entryFilters?: EntryFilters
     auditFutureLeak?: boolean
-    oosMode?: 'off' | 'auto_3m' | 'custom'
+    oosMode?: 'off' | 'auto_3m' | 'auto_30pct' | 'custom'
     oosSplitDate?: string
     acceptMaxDrawdown?: string
     acceptMinProfitFactor?: string

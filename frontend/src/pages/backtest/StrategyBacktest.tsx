@@ -1068,12 +1068,12 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
   )
   const [entryFilters, setEntryFilters] = useState<EntryFilters>(saved?.entryFilters ?? { market: [], stocks: [] })
   const [auditFutureLeak, setAuditFutureLeak] = useState<boolean>(saved?.auditFutureLeak ?? true)
-  const [oosMode, setOosMode] = useState<'off' | 'auto_3m' | 'custom'>(saved?.oosMode ?? 'auto_3m')
+  const [oosMode, setOosMode] = useState<'off' | 'auto_3m' | 'auto_30pct' | 'custom'>(saved?.oosMode ?? 'auto_3m')
   const [oosSplitDate, setOosSplitDate] = useState(saved?.oosSplitDate ?? '')
   const [acceptMaxDrawdown, setAcceptMaxDrawdown] = useState(saved?.acceptMaxDrawdown ?? '20')
-  const [acceptMinProfitFactor, setAcceptMinProfitFactor] = useState(saved?.acceptMinProfitFactor ?? '1.3')
+  const [acceptMinProfitFactor, setAcceptMinProfitFactor] = useState(saved?.acceptMinProfitFactor ?? '1.5')
   const [acceptMinTrades, setAcceptMinTrades] = useState(saved?.acceptMinTrades ?? '15')
-  const [acceptStopLossPct, setAcceptStopLossPct] = useState(saved?.acceptStopLossPct ?? '8')
+  const [acceptStopLossPct, setAcceptStopLossPct] = useState(saved?.acceptStopLossPct ?? '')
   const [healthAck, setHealthAck] = useState(false)
   const [adjBackfillPending, setAdjBackfillPending] = useState(false)
   const [entryFiltersOpen, setEntryFiltersOpen] = useState(false)
@@ -1457,9 +1457,10 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
       oos_mode: oosMode,
       oos_split_date: oosMode === 'custom' ? (oosSplitDate || null) : null,
       accept_max_drawdown: Number(acceptMaxDrawdown) / 100,
-      accept_min_profit_factor: Number(acceptMinProfitFactor) || 1.3,
+      accept_min_profit_factor: Number(acceptMinProfitFactor) || 1.5,
       accept_min_trades: Number(acceptMinTrades) || 15,
-      accept_stop_loss_pct: Number(acceptStopLossPct) / 100,
+      accept_stop_loss_pct: acceptStopLossPct ? Number(acceptStopLossPct) / 100 : null,
+      oos_gap_days: 25,
       force,
     })
   }
@@ -2211,11 +2212,12 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
 
         <div className="rounded-btn border border-border bg-surface p-2.5 space-y-2">
           <div className="text-xs font-medium text-foreground">留考卷（样本外验证）</div>
-          <p className="text-[10px] leading-4 text-muted">前面一段时间用来调规则，最后一段锁死当考卷。推荐留出最后 3 个月。</p>
-          <div className="grid grid-cols-3 gap-1">
+          <p className="text-[10px] leading-4 text-muted">前面用来调规则，中间空出最长持有天数（默认 25 个交易日），最后一段锁死当考卷。如果已经看过全年结果，这段考卷不能再当成没见过的新考卷。</p>
+          <div className="grid grid-cols-2 gap-1">
             {([
               ['off', '关闭'],
               ['auto_3m', '最后3个月'],
+              ['auto_30pct', '最后约30%'],
               ['custom', '自定日期'],
             ] as const).map(([value, label]) => (
               <button
@@ -2243,7 +2245,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
 
         <div className="rounded-btn border border-border bg-surface p-2.5 space-y-2">
           <div className="text-xs font-medium text-foreground">策略及格线</div>
-          <p className="text-[10px] leading-4 text-muted">事先定好标准，回测后直接告诉你通过还是建议淘汰。数字都按扣费后计算。</p>
+          <p className="text-[10px] leading-4 text-muted">事先定好标准，回测后直接告诉你通过还是建议淘汰。数字都按扣费后计算。未留考卷时最少 15 笔；留考卷时考卷期最少 30 笔。单笔大亏按策略自己的止损再放宽 3 个百分点，没有止损就记证据不足。</p>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-[10px] text-secondary">最大回撤不超过 %
               <input className={`${INPUT_CLS} mt-1`} type="number" min={1} max={80} value={acceptMaxDrawdown} onChange={e => setAcceptMaxDrawdown(e.target.value)} />
@@ -2251,11 +2253,11 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
             <label className="text-[10px] text-secondary">盈亏比至少
               <input className={`${INPUT_CLS} mt-1`} type="number" min={0.1} step={0.1} value={acceptMinProfitFactor} onChange={e => setAcceptMinProfitFactor(e.target.value)} />
             </label>
-            <label className="text-[10px] text-secondary">最少交易笔数
+            <label className="text-[10px] text-secondary">未留考卷时最少笔数
               <input className={`${INPUT_CLS} mt-1`} type="number" min={1} value={acceptMinTrades} onChange={e => setAcceptMinTrades(e.target.value)} />
             </label>
-            <label className="text-[10px] text-secondary">单笔大亏线 %
-              <input className={`${INPUT_CLS} mt-1`} type="number" min={1} max={50} value={acceptStopLossPct} onChange={e => setAcceptStopLossPct(e.target.value)} />
+            <label className="text-[10px] text-secondary">策略止损 %（可空）
+              <input className={`${INPUT_CLS} mt-1`} type="number" min={1} max={50} value={acceptStopLossPct} onChange={e => setAcceptStopLossPct(e.target.value)} placeholder="用策略自己的止损" />
             </label>
           </div>
         </div>

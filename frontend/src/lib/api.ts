@@ -2070,10 +2070,15 @@ export interface BacktestOosReport {
   train_end?: string
   exam_start?: string | null
   exam_end?: string | null
+  gap_start?: string | null
+  gap_end?: string | null
+  gap_trading_days?: number
+  unseen_exam?: boolean
   reason?: string
   full?: BacktestPeriodStats | null
   train?: BacktestPeriodStats | null
   exam?: BacktestPeriodStats | null
+  gap?: { start?: string; end?: string; trading_days?: number } | null
 }
 
 export interface BacktestAcceptanceItem {
@@ -2081,6 +2086,8 @@ export interface BacktestAcceptanceItem {
   label: string
   passed: boolean
   warning?: boolean
+  insufficient?: boolean
+  status?: string
   detail: string
 }
 
@@ -2091,6 +2098,7 @@ export interface BacktestAcceptance {
   verdict_source_label: string
   summary: string
   full: { passed: boolean; items: BacktestAcceptanceItem[] }
+  train?: { passed: boolean; items: BacktestAcceptanceItem[] } | null
   exam?: { passed: boolean; items: BacktestAcceptanceItem[] } | null
 }
 
@@ -4425,12 +4433,13 @@ export const api = {
     minute_fill?: boolean
     price_basis?: BacktestPriceBasis
     audit_future_leak?: boolean
-    oos_mode?: 'off' | 'auto_3m' | 'custom'
+    oos_mode?: 'off' | 'auto_3m' | 'auto_30pct' | 'custom'
     oos_split_date?: string | null
+    oos_gap_days?: number
     accept_max_drawdown?: number
     accept_min_profit_factor?: number
     accept_min_trades?: number
-    accept_stop_loss_pct?: number
+    accept_stop_loss_pct?: number | null
   }) =>
     request<StrategyBacktestResult>('/api/backtest/strategy/run', {
       method: 'POST',

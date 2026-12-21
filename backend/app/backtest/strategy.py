@@ -681,12 +681,13 @@ class StrategyBacktestConfig:
     audit_future_leak: bool = True
     entry_execution: Literal["post_auction"] | None = None
     # 样本外验证: off / auto_3m / custom。默认关闭以兼容旧请求; 页面默认推荐开启。
-    oos_mode: Literal["off", "auto_3m", "custom"] = "off"
+    oos_mode: Literal["off", "auto_3m", "auto_30pct", "custom"] = "off"
     oos_split_date: date | None = None
+    oos_gap_days: int = 25
     accept_max_drawdown: float = 0.20
-    accept_min_profit_factor: float = 1.3
+    accept_min_profit_factor: float = 1.5
     accept_min_trades: int = 15
-    accept_stop_loss_pct: float = 0.08
+    accept_stop_loss_pct: float | None = None
 
     def __post_init__(self) -> None:
         if self.price_basis not in ("qfq", "hfq", "dynamic"):
@@ -695,12 +696,14 @@ class StrategyBacktestConfig:
             self.entry_fill = self.matching
         if self.exit_fill is None:
             self.exit_fill = self.matching
-        if self.oos_mode not in ("off", "auto_3m", "custom"):
+        if self.oos_mode not in ("off", "auto_3m", "auto_30pct", "custom"):
             self.oos_mode = "off"
+        self.oos_gap_days = max(0, int(self.oos_gap_days or 25))
         self.accept_max_drawdown = abs(float(self.accept_max_drawdown or 0.20))
-        self.accept_min_profit_factor = float(self.accept_min_profit_factor or 1.3)
+        self.accept_min_profit_factor = float(self.accept_min_profit_factor or 1.5)
         self.accept_min_trades = max(1, int(self.accept_min_trades or 15))
-        self.accept_stop_loss_pct = abs(float(self.accept_stop_loss_pct or 0.08))
+        if self.accept_stop_loss_pct is not None:
+            self.accept_stop_loss_pct = abs(float(self.accept_stop_loss_pct))
 
 
 def _resolve_position_policy(
@@ -1385,7 +1388,7 @@ class StrategyBacktestService:
         except (OSError, ValueError):
             result.evidence["persistence"] = {"status": "error", "error": "版本记录未能保存，请导出本次报告"}
         result.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
-        _attach_reliability(result, config, data_dir)
+        _attach_reliability(result, config, data_dir, service=self, strategy=strategy)
         return result
 
     def run(
@@ -3438,10 +3441,11 @@ class StrategyBacktestService:
             **({"audit_future_leak": False} if not c.audit_future_leak else {}),
             "oos_mode": c.oos_mode,
             **({"oos_split_date": str(c.oos_split_date)} if c.oos_split_date else {}),
+            "oos_gap_days": c.oos_gap_days,
             "accept_max_drawdown": c.accept_max_drawdown,
             "accept_min_profit_factor": c.accept_min_profit_factor,
             "accept_min_trades": c.accept_min_trades,
-            "accept_stop_loss_pct": c.accept_stop_loss_pct,
+            **({"accept_stop_loss_pct": c.accept_stop_loss_pct} if c.accept_stop_loss_pct is not None else {}),
         }
 
     @staticmethod
@@ -3461,14 +3465,59 @@ class StrategyBacktestService:
         )
 
 
-def _attach_reliability(result: StrategyBacktestResult, config: StrategyBacktestConfig, data_dir: Path) -> None:
+def _resolve_strategy_stop(result: StrategyBacktestResult, config: StrategyBacktestConfig, strategy=None) -> float | None:
+    overrides = config.overrides or {}
+    for raw in (
+        overrides.get("stop_loss"),
+        (result.strategy_info or {}).get("stop_loss"),
+        getattr(strategy, "stop_loss", None),
+        config.accept_stop_loss_pct,
+    ):
+        if raw is None:
+            continue
+        try:
+            return abs(float(raw))
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _resolve_gap_days(config: StrategyBacktestConfig, strategy=None, result: StrategyBacktestResult | None = None) -> int:
+    overrides = config.overrides or {}
+    for raw in (
+        overrides.get("max_hold_days"),
+        (result.strategy_info or {}).get("max_hold_days") if result else None,
+        getattr(strategy, "max_hold_days", None),
+        config.oos_gap_days,
+        25,
+    ):
+        if raw is None:
+            continue
+        try:
+            days = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if days > 0:
+            return days
+    return 25
+
+
+def _attach_reliability(
+    result: StrategyBacktestResult,
+    config: StrategyBacktestConfig,
+    data_dir: Path,
+    service=None,
+    strategy=None,
+) -> None:
     """正式回测结束后附加留考卷分期和及格线。失败或取消时不改原结果。"""
     if result.error or not result.equity_curve:
         return
     from app.backtest.acceptance import evaluate_acceptance
     from app.backtest.oos_split import build_oos_report
+    from app.backtest.reliability_runs import collect_reference_metrics, load_adj_factor_rows
     from app.services.backtest_data_health import audit_backtest_data, cliff_key_set
 
+    gap_days = _resolve_gap_days(config, strategy, result)
     oos_report, labeled = build_oos_report(
         start=config.start,
         end=config.end,
@@ -3477,6 +3526,7 @@ def _attach_reliability(result: StrategyBacktestResult, config: StrategyBacktest
         equity_curve=result.equity_curve,
         trades=result.trades,
         full_stats=result.stats or {},
+        gap_trading_days=gap_days,
     )
     if oos_report.get("enabled"):
         result.trades = labeled
@@ -3496,13 +3546,26 @@ def _attach_reliability(result: StrategyBacktestResult, config: StrategyBacktest
     except Exception:  # noqa: BLE001
         health = None
 
-    stop = config.accept_stop_loss_pct
-    overrides = config.overrides or {}
-    if overrides.get("stop_loss") is not None:
+    refs = {
+        "doubled_cost_available": False,
+        "unfiltered_available": False,
+        "csi300_available": False,
+    }
+    if service is not None:
         try:
-            stop = abs(float(overrides["stop_loss"]))
-        except (TypeError, ValueError):
-            pass
+            refs = collect_reference_metrics(
+                service=service,
+                config=config,
+                data_dir=data_dir,
+                oos_report=oos_report,
+            )
+        except Exception:  # noqa: BLE001
+            refs = {
+                "doubled_cost_available": False,
+                "unfiltered_available": False,
+                "csi300_available": False,
+            }
+
     result.acceptance = evaluate_acceptance(
         full_stats=result.stats or {},
         oos_report=oos_report,
@@ -3511,6 +3574,19 @@ def _attach_reliability(result: StrategyBacktestResult, config: StrategyBacktest
         max_drawdown=config.accept_max_drawdown,
         min_profit_factor=config.accept_min_profit_factor,
         min_trades=config.accept_min_trades,
-        stop_loss_pct=stop,
+        stop_loss_pct=_resolve_strategy_stop(result, config, strategy),
+        factors=load_adj_factor_rows(data_dir, config.asset_type),
         cliff_keys=cliff_keys,
+        doubled_cost_return=refs.get("doubled_cost_return"),
+        doubled_cost_available=bool(refs.get("doubled_cost_available")),
+        unfiltered_return=refs.get("unfiltered_return"),
+        unfiltered_available=bool(refs.get("unfiltered_available")),
+        csi300_return=refs.get("csi300_return"),
+        csi300_available=bool(refs.get("csi300_available")),
+        train_doubled_cost_return=refs.get("train_doubled_cost_return"),
+        exam_doubled_cost_return=refs.get("exam_doubled_cost_return"),
+        train_unfiltered_return=refs.get("train_unfiltered_return"),
+        exam_unfiltered_return=refs.get("exam_unfiltered_return"),
+        train_csi300_return=refs.get("train_csi300_return"),
+        exam_csi300_return=refs.get("exam_csi300_return"),
     )

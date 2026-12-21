@@ -410,12 +410,13 @@ class StrategyBacktestRequest(BaseModel):
     entry_filters: EntryFilters | None = None
     filter_data_version: Digest | None = None
     audit_future_leak: bool = True
-    oos_mode: Literal["off", "auto_3m", "custom"] = "off"
+    oos_mode: Literal["off", "auto_3m", "auto_30pct", "custom"] = "off"
     oos_split_date: date | None = None
+    oos_gap_days: int = Field(25, ge=0, le=120)
     accept_max_drawdown: float = Field(0.20, ge=0.01, le=0.80)
-    accept_min_profit_factor: float = Field(1.3, ge=0.1, le=10.0)
+    accept_min_profit_factor: float = Field(1.5, ge=0.1, le=10.0)
     accept_min_trades: int = Field(15, ge=1, le=500)
-    accept_stop_loss_pct: float = Field(0.08, ge=0.01, le=0.50)
+    accept_stop_loss_pct: float | None = Field(None, ge=0.01, le=0.50)
 
 
 def _guard_minute_strategy_backtest(
@@ -509,6 +510,7 @@ def strategy_run(req: StrategyBacktestRequest, request: Request):
         audit_future_leak=req.audit_future_leak,
         oos_mode=req.oos_mode,
         oos_split_date=req.oos_split_date,
+        oos_gap_days=req.oos_gap_days,
         accept_max_drawdown=req.accept_max_drawdown,
         accept_min_profit_factor=req.accept_min_profit_factor,
         accept_min_trades=req.accept_min_trades,
@@ -716,10 +718,11 @@ def _make_job_key(
     audit_future_leak: bool = True,
     oos_mode: str = "off",
     oos_split_date: str | None = None,
+    oos_gap_days: int = 25,
     accept_max_drawdown: float = 0.20,
-    accept_min_profit_factor: float = 1.3,
+    accept_min_profit_factor: float = 1.5,
     accept_min_trades: int = 15,
-    accept_stop_loss_pct: float = 0.08,
+    accept_stop_loss_pct: float | None = None,
 ) -> str:
     raw = f"{strategy_id}|{symbols}|{start}|{end}|{matching}|{entry_fill}|{exit_fill}|{fees_pct}|{slippage_bps}|{max_positions}|{max_exposure_pct}|{initial_capital}|{position_sizing}|{params}|{overrides}|{mode}|{holding_days}|{commission_pct}|{stamp_tax_pct}|{asset_type}|{minute_fill}|{regime_filter}|{position_policy}|{position_policy_params}|force={force}"
     if price_basis != "qfq":
@@ -734,13 +737,14 @@ def _make_job_key(
         raw += f"|oos={oos_mode}|{oos_split_date or ''}"
     if (
         accept_max_drawdown != 0.20
-        or accept_min_profit_factor != 1.3
+        or accept_min_profit_factor != 1.5
         or accept_min_trades != 15
-        or accept_stop_loss_pct != 0.08
+        or accept_stop_loss_pct is not None
+        or oos_gap_days != 25
     ):
         raw += (
             f"|gate={accept_max_drawdown}|{accept_min_profit_factor}|"
-            f"{accept_min_trades}|{accept_stop_loss_pct}"
+            f"{accept_min_trades}|{accept_stop_loss_pct}|gap={oos_gap_days}"
         )
     return hashlib.md5(raw.encode()).hexdigest()[:12]
 
@@ -781,10 +785,11 @@ async def strategy_stream(
     audit_future_leak: bool = True,
     oos_mode: str = "off",
     oos_split_date: str | None = None,
+    oos_gap_days: int = 25,
     accept_max_drawdown: float = 0.20,
-    accept_min_profit_factor: float = 1.3,
+    accept_min_profit_factor: float = 1.5,
     accept_min_trades: int = 15,
-    accept_stop_loss_pct: float = 0.08,
+    accept_stop_loss_pct: float | None = None,
 ):
     """SSE 流式策略回测: 实时推送进度, 完成后推送结果, 支持重连 (刷新/切页后恢复)。
 
@@ -818,7 +823,7 @@ async def strategy_stream(
         split_date = date.fromisoformat(oos_split_date) if oos_split_date else None
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"日期格式错误: {e}") from e
-    if oos_mode not in {"off", "auto_3m", "custom"}:
+    if oos_mode not in {"off", "auto_3m", "auto_30pct", "custom"}:
         raise HTTPException(status_code=400, detail="留考卷模式无效")
     if start_date is None:
         # 空 start = 全部历史: 用本地最早日K日期, 查不到再回退到默认窗口
@@ -855,6 +860,7 @@ async def strategy_stream(
         audit_future_leak=audit_future_leak,
         oos_mode=oos_mode,
         oos_split_date=oos_split_date,
+        oos_gap_days=oos_gap_days,
         accept_max_drawdown=accept_max_drawdown,
         accept_min_profit_factor=accept_min_profit_factor,
         accept_min_trades=accept_min_trades,
@@ -932,8 +938,9 @@ async def strategy_stream(
                 entry_filters=extension_filters,
                 filter_data_version=filter_data_version,
                 audit_future_leak=audit_future_leak,
-                oos_mode=oos_mode if oos_mode in {"off", "auto_3m", "custom"} else "off",
+                oos_mode=oos_mode if oos_mode in {"off", "auto_3m", "auto_30pct", "custom"} else "off",
                 oos_split_date=split_date,
+                oos_gap_days=oos_gap_days,
                 accept_max_drawdown=accept_max_drawdown,
                 accept_min_profit_factor=accept_min_profit_factor,
                 accept_min_trades=accept_min_trades,
