@@ -265,6 +265,12 @@ export function defaultDateRangeForPeriod(
 
 export function minuteLookbackDaysForPeriod(spec: ChartPeriodSpec, maxHistoryDays: number | null): number {
   const desired = spec.multiplier <= 1 ? 5 : spec.multiplier <= 5 ? 10 : 20
-  if (maxHistoryDays == null) return desired
+  // 1 分钟受浅源深度限制；5/15/30/60 可走独立粗周期库，不被 1 分钟深度截断。
+  if (spec.multiplier > 1 || maxHistoryDays == null) return desired
   return Math.max(1, Math.min(desired, maxHistoryDays))
+}
+
+export function minuteLookbackOptionsForPeriod(spec: ChartPeriodSpec, maxHistoryDays: number | null, historical: boolean): number[] {
+  if (spec.multiplier > 1) return [10, 20, 60, 120, 250]
+  return [1, 5, 10, 20].filter(d => d === 1 || historical || maxHistoryDays == null || d <= maxHistoryDays)
 }

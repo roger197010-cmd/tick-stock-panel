@@ -7,7 +7,7 @@ import { QK } from '@/lib/queryKeys'
 import { klineDailyQueryOptions, klineMinuteQueryOptions, klineMinuteRangeQueryOptions, minuteRefetchInterval, cnToday } from '@/lib/kline'
 import type { ChartPeriodSpec } from '@/lib/kline-periods'
 import { resampleDailyBars, sliceDailyRowsWithWarmup, type ResampledDailyRow } from '@/lib/kline-resample'
-import { resampleMinuteSessions } from '@/lib/minute-resample'
+import { resampleLatestMinuteRows, resampleMinuteSessions } from '@/lib/minute-resample'
 import { dailyWindow, dailySource, mergeMinuteSessions, minuteSource } from '@/lib/previewChartData'
 import { useQuoteSubscription } from '@/lib/useQuoteSubscription'
 import { StockInfoBar } from '@/components/StockInfoBar'
@@ -250,8 +250,9 @@ export function StockPanel({
 
   // 分钟 K 周期数据管道（复用多日分钟存储 + 实时最新分钟线 + 自动补齐）
   const minuteAsOf = explicitMinuteAsOf ?? (historicalStrategy ? strategyDate : undefined)
+  const minuteBarPeriod = isMinutePeriod ? (period?.multiplier ?? 1) : 1
   const minuteHistory = useQuery({
-    ...klineMinuteRangeQueryOptions(symbol, minuteQueryDays, minuteAsOf),
+    ...klineMinuteRangeQueryOptions(symbol, minuteQueryDays, minuteAsOf, minuteBarPeriod),
     enabled: !!symbol && isMinutePeriod && !infoBarOnly && minuteUsable,
   })
   const minuteLatest = useQuery({
@@ -263,7 +264,7 @@ export function StockPanel({
   const autoSyncRef = useRef<string | null>(null)
   const autoSyncFailsRef = useRef<Map<string, number>>(new Map())
   const syncMinute = useMutation({
-    mutationFn: () => api.syncMinuteSingle(symbol, minuteQueryDays),
+    mutationFn: () => api.syncMinuteSingle(symbol, Math.min(minuteQueryDays, 30)),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['kline-minute-range', symbol] }),
@@ -278,10 +279,13 @@ export function StockPanel({
     },
   })
   const isMinuteIndex = minuteHistory.data?.asset_type === 'index' || minuteLatest.data?.asset_type === 'index'
-  const minuteSessions = useMemo(
-    () => isMinutePeriod ? mergeMinuteSessions(minuteHistory.data?.sessions, minuteLatest.data, minuteDays, minuteAsOf) : [],
-    [isMinutePeriod, minuteHistory.data?.sessions, minuteLatest.data, minuteAsOf, minuteDays],
-  )
+  const minuteSessions = useMemo(() => {
+    if (!isMinutePeriod) return []
+    const latest = minuteLatest.data && minuteBarPeriod > 1 && minuteLatest.data.date
+      ? { ...minuteLatest.data, rows: resampleLatestMinuteRows(minuteLatest.data.date, minuteLatest.data.rows, minuteBarPeriod) }
+      : minuteLatest.data
+    return mergeMinuteSessions(minuteHistory.data?.sessions, latest, minuteDays, minuteAsOf)
+  }, [isMinutePeriod, minuteHistory.data?.sessions, minuteLatest.data, minuteAsOf, minuteDays, minuteBarPeriod])
 
   const localMinuteCount = minuteHistory.data?.sessions?.length ?? 0
   const minuteLoading = isMinutePeriod && minuteSessions.length === 0 && (minuteHistory.isLoading || minuteLatest.isLoading)
@@ -297,7 +301,8 @@ export function StockPanel({
 
   const resampledRows = useMemo<ResampledDailyRow[] | undefined>(() => {
     if (isMinutePeriod) {
-      return resampleMinuteSessions(minuteSessions, period!.multiplier) as unknown as ResampledDailyRow[]
+      const alreadyCoarse = (minuteHistory.data?.bar_minutes ?? 1) === period!.multiplier
+      return resampleMinuteSessions(minuteSessions, alreadyCoarse ? 1 : period!.multiplier) as unknown as ResampledDailyRow[]
     }
     if (!period || isNativeDaily) {
       if (displayStart && rawRows.length > 0) {
@@ -307,7 +312,7 @@ export function StockPanel({
       return undefined
     }
     return resampleDailyBars(rawRows, period)
-  }, [isMinutePeriod, isNativeDaily, minuteSessions, period, rawRows, displayStart, historyDateRange])
+  }, [isMinutePeriod, isNativeDaily, minuteSessions, period, rawRows, displayStart, historyDateRange, minuteHistory.data?.bar_minutes])
 
   const handleDateClick = useCallback((date: string) => {
     setUserDateSelection({ symbol, date: date.slice(0, 10), strategyDate })

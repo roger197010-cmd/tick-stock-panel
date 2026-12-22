@@ -175,9 +175,9 @@ export const QK = {
   stockLevels:          (symbol: string, days?: number) => ['stock-levels', symbol, days ?? 120] as const,
   klineMinute:          (symbol: string, date: string) =>
                              ['kline-minute', symbol, date] as const,
-  klineMinuteRange:     (symbol: string, days: number, asOf?: string) => asOf
-                             ? ['kline-minute-range', symbol, days, asOf] as const
-                             : ['kline-minute-range', symbol, days] as const,
+  klineMinuteRange:     (symbol: string, days: number, asOf?: string, period = 1) => asOf
+                             ? ['kline-minute-range', symbol, days, asOf, period] as const
+                             : ['kline-minute-range', symbol, days, period] as const,
   indexDaily:           (symbol: string, start: string, end: string) =>
                              ['index-daily', symbol, start, end] as const,
   indexMinutes:         ['index-minute'] as const,

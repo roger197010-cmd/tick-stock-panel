@@ -109,7 +109,9 @@ export function stockPreviewTasks(
         const date = side && intraday ? selectedDate : preview.strategyDate
         return date && date < preview.today ? date : undefined
       }
-      const history = () => klineMinuteRangeQueryOptions(symbol, chart.queryDays ?? days, asOf())
+      const history = () => klineMinuteRangeQueryOptions(
+        symbol, chart.queryDays ?? days, asOf(), period.family === 'minute' ? period.multiplier : 1,
+      )
       const latest = () => klineMinuteQueryOptions(symbol, asOf(), !asOf())
       const canLoad = () => !side || !intraday || !!selectedDate
       tasks.push(async () => { if (canLoad()) await prefetch(history()) })
@@ -122,7 +124,10 @@ export function stockPreviewTasks(
         const sessions = mergeMinuteSessions(historyState.data.sessions, latestState.data, days, asOf())
         if (!side) selectedDate ??= sessions.at(-1)?.date
         if (!indicators) return
-        const rows = intraday ? sessions.flatMap(s => s.rows) : resampleMinuteSessions(sessions, period.multiplier)
+        const alreadyCoarse = !intraday && (historyState.data.bar_minutes ?? 1) === period.multiplier
+        const rows = intraday
+          ? sessions.flatMap(s => s.rows)
+          : resampleMinuteSessions(sessions, alreadyCoarse ? 1 : period.multiplier)
         const source = minuteSource(historyState.data.sessions, historyState.dataUpdatedAt, latestState.data,
           latestState.dataUpdatedAt, days, asOf(), intraday ? undefined : period.multiplier)
         await prefetchIndicators(client, preview.library, symbol, period, rows, source)

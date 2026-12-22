@@ -212,6 +212,7 @@ def test_dataset_declaration_and_history_days():
     provider, _ = _provider()
     assert set(provider.config.datasets) == {"minute", "full_minute"}
     assert provider.minute_history_days == 5
+    assert provider.minute_freqs == ("1m", "5m", "15m", "30m", "60m")
     assert "daily" not in provider.config.datasets
 
 

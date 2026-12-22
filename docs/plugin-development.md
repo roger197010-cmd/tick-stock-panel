@@ -388,8 +388,10 @@ uv run --extra dev python -m ruff check app/plugins/<your_plugin>/ tests/test_<y
 ## 现有插件参考
 
 - **`backend/app/plugins/cn_free_minute/`** — 免费 A 股分钟 K（runtime: python，依赖 baostock，无需 Key）
-  - 声明 `minute` 与 `full_minute`。工作台同步固定请求 1 分钟：近端与当天走新浪，失败改腾讯；大约最近 5 个交易日。
-  - 调用方请求 5/15/30/60 时，历史（不含当天）走 BaoStock，当天与近端用新浪覆盖。BaoStock `frequency=1` 不可用。
+  - 声明 `minute` 与 `full_minute`，并提供 `minute_freqs = 1m/5m/15m/30m/60m`。
+  - 1 分钟仍写入原有 `kline_minute`：近端与当天走新浪，失败改腾讯；大约最近 5 个交易日。
+  - 同步时额外把 5/15/30/60 写入独立粗周期目录。历史（不含当天）走 BaoStock，当天与近端用新浪覆盖。BaoStock `frequency=1` 不可用。
+  - 个股 5/15/30/60 分图读取粗周期库，可回看长于 1 分钟窗口的历史。
   - 新浪 / BaoStock 成交量为股，插件内 `/100` 转为手；腾讯分钟量已是手，成交额置空。
   - 设置页：「设置 → 数据源 → 能力路由」把「分钟K」和可选的「全量分钟」切到「免费分钟K」。
 - **`backend/app/plugins/fuyao/`** — 同花顺官方 REST 数据源(runtime: none, 纯 HTTP 零依赖)

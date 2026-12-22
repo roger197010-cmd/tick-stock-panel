@@ -64,6 +64,7 @@ class CnFreeMinuteProvider:
     name = "cn_free_minute"
     builtin = True
     minute_history_days = 5
+    minute_freqs = ("1m", "5m", "15m", "30m", "60m")
 
     def __init__(self, client: FreeMinuteClient | None = None) -> None:
         self.config = _Config()

@@ -39,6 +39,7 @@ import {
   findPeriodSpec,
   listPeriodSpecs,
   minuteLookbackDaysForPeriod,
+  minuteLookbackOptionsForPeriod,
   normalizeStockPreviewPeriods,
   rangePresetsForPeriod,
   resolveSidePanel,
@@ -412,9 +413,13 @@ export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose,
     [historical, minuteHistoryDays],
   )
   const minuteDaysFor = (spec: ChartPeriodSpec) => {
+    const options = minuteLookbackOptionsForPeriod(spec, minuteHistoryDays, historical)
     const days = minuteDaysByPeriod[spec.id]
-    return minuteKlineDayOptions.some(option => option === days) ? days : minuteLookbackDaysForPeriod(spec, minuteHistoryDays)
+    return options.some(option => option === days) ? days : minuteLookbackDaysForPeriod(spec, minuteHistoryDays)
   }
+  const activeMinuteDayOptions = activeSpec?.family === 'minute'
+    ? minuteLookbackOptionsForPeriod(activeSpec, minuteHistoryDays, historical)
+    : minuteKlineDayOptions
   const effectiveMinuteKlineDays = activeSpec?.family === 'minute' ? minuteDaysFor(activeSpec) : 20
 
   const defaultSideVisible = periodConfig.side_intraday === 'always' || (periodConfig.side_intraday === 'daily_only' && isNativeDaily)
@@ -575,7 +580,7 @@ export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose,
       <div role="group" aria-label="副面板回看天数" className="inline-flex flex-wrap items-center gap-1.5">
         <span className="text-[11px] text-secondary">回看</span>
         <div className="inline-flex items-center rounded border border-border/60 bg-base/60 p-0.5">
-          {(sideIsIntraday ? dayOptions : minuteKlineDayOptions).map(days => (
+          {(sideIsIntraday ? dayOptions : (sideSpec ? minuteLookbackOptionsForPeriod(sideSpec, minuteHistoryDays, historical) : minuteKlineDayOptions)).map(days => (
             <button key={days} type="button" aria-pressed={days === lookbackDays}
               onClick={() => sideIsIntraday ? setSideIntradayDays(days) : setMinuteDaysByPeriod(prev => ({ ...prev, [sideId]: days }))}
               className={`h-5 rounded px-1.5 text-[10px] ${days === lookbackDays
@@ -746,7 +751,7 @@ export function StockPreviewDialogContent({ symbol, name, strategyDate, onClose,
     </div>
   ) : activeSpec?.family === 'minute' ? (
     <div role="group" aria-label="分钟回看天数" className="inline-flex items-center rounded border border-border/60 bg-base/60 p-0.5">
-      {minuteKlineDayOptions.map(days => (
+      {activeMinuteDayOptions.map(days => (
         <button
           key={days}
           type="button"

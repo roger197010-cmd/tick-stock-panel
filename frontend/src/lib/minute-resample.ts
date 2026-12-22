@@ -109,6 +109,23 @@ function isValidMinuteRow(row: MinuteKlineRow): boolean {
   )
 }
 
+export function resampleLatestMinuteRows(
+  date: string,
+  rows: MinuteKlineRow[],
+  minutes: number,
+): MinuteKlineRow[] {
+  if (minutes <= 1) return rows
+  return resampleMinuteSessions([{ date, prev_close: null, rows }], minutes).map(bar => ({
+    datetime: bar.date,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    volume: bar.volume,
+    amount: bar.amount ?? null,
+  }))
+}
+
 export function resampleMinuteSessions(
   sessions: MinuteKlineSession[],
   minutes: number,
