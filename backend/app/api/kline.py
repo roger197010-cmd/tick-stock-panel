@@ -1155,7 +1155,7 @@ def get_minute_range(
     symbol: str = Query(..., description="标的代码"),
     days: int = Query(10, ge=1, le=500, description="最近交易日数量"),
     as_of: date | None = None,
-    period: int = Query(1, description="分钟周期: 1/5/15/30/60"),
+    period: int = 1,
 ):
     """读取截至所选日期（默认今日）最近 N 个交易日的分钟 K。
 
@@ -1193,7 +1193,7 @@ def get_minute_range(
 
     today = cn_today()
     end = min(as_of, today) if as_of else today
-    start = end - timedelta(days=days * 3 + 40)
+    start = end - timedelta(days=days * 3 + (40 if period != 1 else 20))
     minute = repo.get_minute_range([symbol], start, end, asset_type=asset_type)
     if period != 1:
         from app.services.coarse_minute import build_period_sessions_frame
