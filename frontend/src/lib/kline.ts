@@ -141,14 +141,14 @@ export function minuteRefetchInterval(ms?: number) {
 
 /** 多日分时查询配置 — 分时 tab 的 StockMultiDayIntradayChart 与 邻近预取 共用。
  * 占位数据只能来自相同标的与截止日期，避免历史回看短暂带入更新的行情。 */
-export function klineMinuteRangeQueryOptions(symbol: string, days: number, asOf?: string) {
+export function klineMinuteRangeQueryOptions(symbol: string, days: number, asOf?: string, period = 1) {
   return {
-    queryKey: QK.klineMinuteRange(symbol, days, asOf),
+    queryKey: QK.klineMinuteRange(symbol, days, asOf, period),
     queryFn: ({ signal, meta }: KlineQueryContext = {}) =>
-      api.klineMinuteRange(symbol, days, signal, asOf, meta?.quiet === true),
+      api.klineMinuteRange(symbol, days, signal, asOf, meta?.quiet === true, period),
     placeholderData: (prev: any, prevQuery: any) => {
       const prevKey = prevQuery?.queryKey as readonly unknown[] | undefined
-      return prevKey?.[1] === symbol && prevKey[3] === asOf ? prev : undefined
+      return prevKey?.[1] === symbol && prevKey?.[prevKey.length - 1] === period ? prev : undefined
     },
   }
 }

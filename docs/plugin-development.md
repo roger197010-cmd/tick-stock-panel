@@ -387,6 +387,13 @@ uv run --extra dev python -m ruff check app/plugins/<your_plugin>/ tests/test_<y
 
 ## 现有插件参考
 
+- **`backend/app/plugins/cn_free_minute/`** — 免费 A 股分钟 K（runtime: python，依赖 baostock，无需 Key）
+  - 声明 `minute` 与 `full_minute`，并提供 `minute_freqs = 1m/5m/15m/30m/60m`。
+  - 1 分钟仍写入原有 `kline_minute`：近端与当天走新浪，失败改腾讯；大约最近 5 个交易日。
+  - 同步时额外把 5/15/30/60 写入独立粗周期目录。历史（不含当天）走 BaoStock，当天与近端用新浪覆盖。BaoStock `frequency=1` 不可用。
+  - 个股 5/15/30/60 分图读取粗周期库，可回看长于 1 分钟窗口的历史。
+  - 新浪 / BaoStock 成交量为股，插件内 `/100` 转为手；腾讯分钟量已是手，成交额置空。
+  - 设置页：「设置 → 数据源 → 能力路由」把「分钟K」和可选的「全量分钟」切到「免费分钟K」。
 - **`backend/app/plugins/fuyao/`** — 同花顺官方 REST 数据源(runtime: none, 纯 HTTP 零依赖)
   - 提供 `realtime`(A 股全市场快照, 分页拉取)、`daily`(股票原始日K: ≤10 只优先批量历史接口; 更大范围近端走 daily-k-10d dump, 深窗口走 daily-k 10 年全量 dump(缓存复用、10d 补尾); dump 缺口或不可用时走批量接口, 每组最多10只、按10年自动分片; 漏组或批量失败回退旧单只接口)、`adj_factor`(事件 dump + 前收盘价从本地日K dump 一次取齐、缺价标的回退单标的接口, 按交易所公式推导单事件比值, 涨跌停自检; 全市场配价从逐标的 ~13 分钟降为秒级); Key 在设置页卡片直接配置(先探后存), 或 `.env` 配 `FUYAO_API_KEY`
   - `client.py` — httpx 客户端(X-api-key 认证 + 统一信封解包 + 分页 + 页间隔限频 + 单只/批量日K + dump 预签名下载, S3 下载不带 Key 头)

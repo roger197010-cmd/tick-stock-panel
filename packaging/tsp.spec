@@ -80,10 +80,14 @@ hiddenimports += collect_submodules("polars")
 # 注: 其他内置插件如需进桌面包, 仿照 fuyao 双声明添加。
 datas += [
     (str(ROOT / "backend" / "app" / "plugins" / "fuyao" / "plugin.yaml"), "app/plugins/fuyao"),
+    (str(ROOT / "backend" / "app" / "plugins" / "cn_free_minute" / "plugin.yaml"), "app/plugins/cn_free_minute"),
 ]
 hiddenimports += [
     "app.plugins.fuyao.provider",
     "app.plugins.fuyao.client",
+    "app.plugins.cn_free_minute.provider",
+    "app.plugins.cn_free_minute.client",
+    "baostock",
 ]
 
 # ── 后端源码扩展 (app/custom/*) ──────────────────────────────────────

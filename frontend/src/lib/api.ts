@@ -3821,16 +3821,17 @@ export const api = {
       `/api/kline/minute?symbol=${encodeURIComponent(symbol)}${date ? `&date=${date}` : ''}${live ? '&live=1' : ''}`,
       { signal, quiet },
     ),
-  klineMinuteRange: (symbol: string, days = 10, signal?: AbortSignal, asOf?: string, quiet = false) =>
+  klineMinuteRange: (symbol: string, days = 10, signal?: AbortSignal, asOf?: string, quiet = false, period = 1) =>
     request<{
       symbol: string
       name?: string
       asset_type: 'stock' | 'etf' | 'index'
       requested_days: number
+      bar_minutes?: number
       sessions: MinuteKlineSession[]
       source: 'local' | 'none'
     }>(
-      `/api/kline/minute-range?symbol=${encodeURIComponent(symbol)}&days=${days}${asOf ? `&as_of=${encodeURIComponent(asOf)}` : ''}`,
+      `/api/kline/minute-range?symbol=${encodeURIComponent(symbol)}&days=${days}&period=${period}${asOf ? `&as_of=${encodeURIComponent(asOf)}` : ''}`,
       { signal, quiet },
     ),
   indexDaily: (symbol: string, days = 120, dateRange?: { start: string; end: string }) =>

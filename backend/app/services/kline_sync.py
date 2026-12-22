@@ -1055,6 +1055,7 @@ def sync_minute_batch(
     on_segment: Callable[[pl.DataFrame], None] | None = None,
     asset_type: AssetType = "stock",
     raw_basis: bool = False,
+    freq: str = "1m",
 ) -> pl.DataFrame:
     """向选中的分钟源交付完整标的列表和时间窗;消费源返回的标准帧。
 
@@ -1070,7 +1071,7 @@ def sync_minute_batch(
         return pl.DataFrame()
     df, fallback = _try_custom_minute(
         symbols, start_time=start_time, end_time=end_time,
-        asset_type=asset_type, freq="1m", on_chunk_done=on_chunk_done, on_segment=on_segment,
+        asset_type=asset_type, freq=freq, on_chunk_done=on_chunk_done, on_segment=on_segment,
     )
     if not fallback:
         if on_segment is not None:
@@ -1078,6 +1079,8 @@ def sync_minute_batch(
                 on_segment(df)
             return pl.DataFrame()
         return df if df is not None else pl.DataFrame()
+    if freq != "1m":
+        return pl.DataFrame()
 
     # 旧业务入口只转交选项;SDK 请求分批与时间分段由 TickFlow Provider 决定。
     from app.data_providers.tickflow_provider import TickFlowMinuteOptions, TickFlowProvider
@@ -1754,6 +1757,20 @@ def sync_and_persist_minute(
 
     if written:
         logger.info("minute K synced: %d rows (%d symbols)", written, len(symbols))
+    try:
+        from app.services.coarse_minute import sync_coarse_minute
+
+        coarse_written = sync_coarse_minute(
+            symbols, repo, asset_type=asset_type, on_chunk_done=on_chunk_done,
+        )
+        if coarse_written:
+            written += coarse_written
+            logger.info(
+                "coarse minute K synced: %d rows (%d symbols)",
+                coarse_written, len(symbols),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("coarse minute sync skipped: %s", exc)
     return written
 
 

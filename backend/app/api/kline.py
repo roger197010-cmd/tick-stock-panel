@@ -1153,10 +1153,15 @@ def _chart_minute_rows(repo, symbol: str, trade_date: date, asset_type: str, fra
 def get_minute_range(
     request: Request,
     symbol: str = Query(..., description="标的代码"),
-    days: int = Query(10, ge=1, le=20, description="最近交易日数量"),
+    days: int = Query(10, ge=1, le=500, description="最近交易日数量"),
     as_of: date | None = None,
+    period: int = 1,
 ):
-    """读取截至所选日期（默认今日）最近 N 个交易日的分钟 K。"""
+    """读取截至所选日期（默认今日）最近 N 个交易日的分钟 K。
+
+    period=1 返回 1 分钟，最多 20 个交易日。period 为 5/15/30/60 时返回对应
+    粗周期：优先独立粗周期库，缺日用当日 1 分钟重采样。粗周期最多 500 日。
+    """
     import polars as pl
 
     repo = request.app.state.repo
@@ -1171,7 +1176,12 @@ def get_minute_range(
         "name": stock_info.get("name"),
         "asset_type": asset_type,
         "requested_days": days,
+        "bar_minutes": 1,
     }
+    if period not in {1, 5, 15, 30, 60}:
+        raise HTTPException(status_code=400, detail="period 仅支持 1/5/15/30/60")
+    if period == 1 and days > 20:
+        raise HTTPException(status_code=400, detail="1 分钟最多读取 20 个交易日")
 
     # 指数分钟 K 不落本地仓库, 最新分时仍由 /api/index/minute 实时读取。
     if asset_type == "index":
@@ -1183,8 +1193,15 @@ def get_minute_range(
 
     today = cn_today()
     end = min(as_of, today) if as_of else today
-    start = end - timedelta(days=days * 3 + 20)
+    start = end - timedelta(days=days * 3 + (40 if period != 1 else 20))
     minute = repo.get_minute_range([symbol], start, end, asset_type=asset_type)
+    if period != 1:
+        from app.services.coarse_minute import build_period_sessions_frame
+
+        minute = build_period_sessions_frame(
+            repo, symbol, start, end, period, asset_type, minute,
+        )
+        base_response["bar_minutes"] = period
     if minute.is_empty() or "datetime" not in minute.columns:
         return _gzip_payload(
             request,
@@ -1206,12 +1223,18 @@ def get_minute_range(
     ]
     sessions = []
     daily_dir = repo.store.data_dir / ("kline_etf_daily" if asset_type == "etf" else "kline_daily")
+    expected_bars = minute_gaps.FULL_DAY_BARS if period == 1 else max(1, minute_gaps.FULL_DAY_BARS // period)
     for trade_date in trade_dates:
         day = minute.filter(pl.col("_trade_date") == trade_date).sort("datetime")
         partial = False
         if trade_date < today:
-            bad, _ = minute_gaps.incomplete_minute_groups(day, daily_dir, trade_date.isoformat(), minute_gaps.FULL_DAY_BARS)
-            partial = not bad.is_empty()
+            if period == 1:
+                bad, _ = minute_gaps.incomplete_minute_groups(
+                    day, daily_dir, trade_date.isoformat(), minute_gaps.FULL_DAY_BARS,
+                )
+                partial = not bad.is_empty()
+            else:
+                partial = day.height < expected_bars * 0.9
         sessions.append({
             "date": trade_date.isoformat(),
             "prev_close": previous_closes.get(trade_date),

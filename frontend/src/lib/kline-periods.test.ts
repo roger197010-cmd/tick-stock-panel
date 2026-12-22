@@ -126,7 +126,7 @@ describe('kline-periods', () => {
     expect(m1.tdxPeriodCode).toBe(0)
     expect(minuteLookbackDaysForPeriod(m1, null)).toBe(5)
     expect(minuteLookbackDaysForPeriod(m1, 3)).toBe(3)
-    expect(minuteLookbackDaysForPeriod(findPeriodSpec(cfg, 'm15'), 5)).toBe(5)
+    expect(minuteLookbackDaysForPeriod(findPeriodSpec(cfg, 'm15'), 5)).toBe(20)
     expect(minuteLookbackDaysForPeriod(findPeriodSpec(cfg, 'm60'), null)).toBe(20)
   })
 })
