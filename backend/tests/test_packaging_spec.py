@@ -37,6 +37,13 @@ def test_spec_declares_builtin_plugin_fuyao():
     assert "app/plugins/fuyao" in SPEC_CODE
 
 
+def test_spec_declares_builtin_plugin_cn_free_minute():
+    """免费分钟K插件同样依赖运行时扫盘 + 动态导入, 必须双声明。"""
+    assert "app.plugins.cn_free_minute.provider" in SPEC_CODE
+    assert "app.plugins.cn_free_minute.client" in SPEC_CODE
+    assert "app/plugins/cn_free_minute" in SPEC_CODE
+
+
 def test_installer_launches_desktop_only_once():
     """重复 postinstall 条目会同时拉起两个桌面后端。"""
     text = (REPO_ROOT / "packaging" / "tsp.iss").read_text(encoding="utf-8")
