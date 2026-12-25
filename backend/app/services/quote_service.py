@@ -999,10 +999,11 @@ class QuoteService:
             lots = {}
             bars_by_symbol = {}
             try:
-                from app.strategy import lots as lots_domain
-                from app.services.swing_cards import load_store
                 from datetime import timedelta
+
                 from app.market_time import cn_today
+                from app.services.swing_cards import load_store
+                from app.strategy import lots as lots_domain
                 for lot in lots_domain.load_all(data_dir):
                     symbol = lot.get("symbol")
                     if symbol:
@@ -1018,9 +1019,9 @@ class QuoteService:
                         df = repo.get_daily_asset(asset, symbol, start, end)
                         if df is not None and not df.is_empty():
                             bars_by_symbol[symbol] = df.sort("date").to_dicts()[-30:]
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         continue
-            except Exception:
+            except Exception:  # noqa: BLE001
                 lots = {}
             alerts = swing_alerts.evaluate_store(
                 data_dir, quotes, lots=lots, bars_by_symbol=bars_by_symbol,

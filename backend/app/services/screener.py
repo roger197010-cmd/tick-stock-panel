@@ -343,8 +343,12 @@ class ScreenerService:
             if cached is not None and not cached.is_empty():
                 # JOIN instruments (repo 缓存不含 name 等列)
                 instruments = self.repo.get_instruments_asset(self.asset_type)
-                if instruments is not None and not instruments.is_empty() and "name" not in cached.columns:
-                    cached = _attach_history_instruments(cached, instruments)
+                if instruments is not None and not instruments.is_empty():
+                    if "name" not in cached.columns:
+                        cached = _attach_history_instruments(cached, instruments)
+                    elif "listing_date" not in cached.columns and "listing_date" in instruments.columns:
+                        from app.services.new_stock_filter import attach_listing_dates
+                        cached = attach_listing_dates(cached, instruments)
                 elapsed = (time.perf_counter() - t0) * 1000
                 logger.info("_load_enriched_history(%s, %d): repo cache hit, %.1fms, %d rows",
                             target_date, lookback_days, elapsed, len(cached))
@@ -358,6 +362,15 @@ class ScreenerService:
             ts, cached_df = ttl_cached
             if now - ts < _HISTORY_CACHE_TTL:
                 logger.debug("history TTL cache hit: %s lookback=%d", target_date, lookback_days)
+                instruments = self.repo.get_instruments_asset(self.asset_type)
+                if (
+                    instruments is not None
+                    and not instruments.is_empty()
+                    and "listing_date" not in cached_df.columns
+                    and "listing_date" in instruments.columns
+                ):
+                    from app.services.new_stock_filter import attach_listing_dates
+                    cached_df = attach_listing_dates(cached_df, instruments)
                 return cached_df
             del _history_cache[cache_key]
 
@@ -409,6 +422,9 @@ class ScreenerService:
             inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares", "listing_date"] if c in instruments.columns]
             if "name" not in df_full.columns:
                 df_full = df_full.join(instruments.select(inst_cols), on="symbol", how="left")
+            elif "listing_date" not in df_full.columns and "listing_date" in instruments.columns:
+                from app.services.new_stock_filter import attach_listing_dates
+                df_full = attach_listing_dates(df_full, instruments)
 
         # 裁剪掉 warmup 部分, 只保留 lookback 范围 (减少 group_by 开销)。
         # 按交易日计数: 从数据里实际存在的交易日序列取最后 lookback_days 个交易日,

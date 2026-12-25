@@ -3513,7 +3513,6 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
           </motion.div>
         )}
 
-        {/* 免责声明: 常驻于结果区底部 */}
         <div className="rounded-card border border-border/60 bg-base/40 px-3 py-2 text-center text-[10px] leading-4 text-muted">
           回测按当前参数和成交假设重放历史。先核对数据体检、费用和过滤条件，再决定是否采用这套规则。
         </div>

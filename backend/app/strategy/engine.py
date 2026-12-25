@@ -1446,6 +1446,8 @@ class StrategyEngine:
 
         matrix_t0 = time.perf_counter()
         matrix = build_market_data_matrix(history, field_columns=field_columns)
+        from app.services.new_stock_filter import attach_listing_ordinal_to_matrix
+        matrix = attach_listing_ordinal_to_matrix(matrix, panel=history)
         logger.info(
             "run_all: shared matrix built in %.0fms (fields=%d)",
             (time.perf_counter() - matrix_t0) * 1000,
@@ -1537,6 +1539,11 @@ class StrategyEngine:
                 source_panel,
                 field_columns=self._matrix_field_columns(strategy, overrides, params),
             )
+            from app.services.new_stock_filter import attach_listing_ordinal_to_matrix
+            market = attach_listing_ordinal_to_matrix(market, panel=source_panel)
+        elif market is not None:
+            from app.services.new_stock_filter import attach_listing_ordinal_to_matrix
+            market = attach_listing_ordinal_to_matrix(market, panel=source_panel)
 
         if source_panel is None or source_panel.is_empty():
             source_panel = context.current

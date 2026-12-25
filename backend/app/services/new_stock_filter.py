@@ -6,8 +6,11 @@ inclusive of the listing day when it is a trading day.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, datetime
+from types import MappingProxyType
 
+import numpy as np
 import polars as pl
 
 from app.price_limits import parse_listing_date
@@ -54,7 +57,9 @@ def listed_trading_days(
 def attach_listing_dates(df: pl.DataFrame, instruments: pl.DataFrame | None) -> pl.DataFrame:
     if df.is_empty() or instruments is None or instruments.is_empty():
         return df
-    if "listing_date" in df.columns or "symbol" not in df.columns:
+    if "symbol" not in df.columns:
+        return df
+    if "listing_date" in df.columns:
         return df
     if "listing_date" not in instruments.columns or "symbol" not in instruments.columns:
         return df
@@ -139,6 +144,30 @@ def apply_exclude_new_days(
     if expr is None:
         return work
     return work.filter(expr)
+
+
+def attach_listing_ordinal_to_matrix(market, panel=None, instruments=None):
+    """Ensure matrix.fields contains listing_ordinal so exclude_new_days can run."""
+    if market is None:
+        return market
+    fields = dict(getattr(market, "fields", {}) or {})
+    if "listing_ordinal" in fields:
+        return market
+    source = instruments
+    if (source is None or getattr(source, "is_empty", lambda: True)()) and panel is not None:
+        columns = getattr(panel, "columns", [])
+        if "symbol" in columns and "listing_date" in columns:
+            source = panel.select(["symbol", "listing_date"]).unique(subset=["symbol"], keep="last")
+    ordinals = listing_ordinals(list(market.symbols), source)
+    rows = len(market.timestamp_labels)
+    cols = len(market.symbols)
+    array = np.broadcast_to(
+        np.asarray(ordinals, dtype=np.float32).reshape(1, -1),
+        (rows, cols),
+    ).copy()
+    array.flags.writeable = False
+    fields["listing_ordinal"] = array
+    return replace(market, fields=MappingProxyType(fields))
 
 
 def listing_ordinals(symbols: Sequence[str], instruments: pl.DataFrame | None) -> list[int]:

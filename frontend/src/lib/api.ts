@@ -483,6 +483,8 @@ export interface ScreenerResult {
   g1_gate?: { label: string; allow_new_entries: boolean; available: boolean }
   filter_boundary?: { label: string }
   sector_concentration?: { triggered: boolean; message: string | null }
+  new_slots?: number | null
+  g1_block_new_entries?: boolean
 }
 
 export interface ScreenerResultSummary {

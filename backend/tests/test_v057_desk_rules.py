@@ -170,17 +170,52 @@ def test_filter_boundary_labels_snapshot_when_no_history():
     assert SNAPSHOT_CAP_NOTE in notes["label"]
 
 
+def test_matrix_exclude_new_days_mask_filters_under_60_sessions():
+    from app.services.new_stock_filter import new_stock_matrix_mask
+
+    sessions = _sessions(date(2024, 1, 2), 80)
+    labels = [d.isoformat() for d in sessions]
+    seasoned = sessions[0].toordinal()
+    newbie = sessions[-20].toordinal()
+    mask = new_stock_matrix_mask(labels, [seasoned, newbie], 60)
+    assert mask[-1] == [True, False]
+
+
+def test_attach_industry_fills_missing_industry_for_concentration():
+    from app.services.sector_concentration import attach_industry, evaluate_concentration
+
+    rows = attach_industry(
+        [{"symbol": "600000.SH"}, {"symbol": "600001.SH"}, {"symbol": "600002.SH"}],
+        {"600000.SH": "银行", "600001.SH": "银行", "600002.SH": "银行"},
+    )
+    hit = evaluate_concentration(rows)
+    assert hit["triggered"] is True
+    assert "不要再加同一行业" in hit["message"]
+
+
 def test_updated_prompts_drop_disclaimer_boilerplate():
     root = Path(__file__).resolve().parents[1]
     files = [
         root / "app/services/swing_review.py",
         root / "app/services/swing_alerts.py",
         root / "app/services/financial_analyzer.py",
+        root / "app/services/stock_analyzer.py",
+        root / "app/services/market_recap.py",
+        root / "app/services/concept_rotation_analyzer.py",
         root / "app/services/holding_overheat.py",
         root / "app/services/sector_concentration.py",
         root / "app/services/g1_macro_gate.py",
     ]
-    banned = ("仅供参考", "不构成投资建议", "可酌情考虑", "请结合自身风险承受能力", "风险自担")
+    banned = (
+        "仅供参考",
+        "不构成投资建议",
+        "不构成任何投资建议",
+        "可酌情考虑",
+        "请结合自身风险承受能力",
+        "风险自担",
+        "交易有风险",
+        "入市需谨慎",
+    )
     for path in files:
         text = path.read_text(encoding="utf-8")
         for phrase in banned:

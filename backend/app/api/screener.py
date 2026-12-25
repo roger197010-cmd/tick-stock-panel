@@ -36,20 +36,34 @@ router = APIRouter(prefix="/api/screener", tags=["screener"])
 def _attach_desk_notes(payload: dict, repo, as_of, asset_type: str, rows: list | None = None) -> None:
     from app.services.filter_boundary import boundary_notes
     from app.services.g1_macro_gate import MAIN_BOARD_SCOPE, g1_status, is_main_board_symbol
-    from app.services.sector_concentration import evaluate_concentration
+    from app.services.sector_concentration import (
+        attach_industry,
+        evaluate_concentration,
+        load_industry_map,
+    )
 
     data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
     payload["g1_gate"] = g1_status(as_of, repo=repo, data_dir=data_dir)
     payload["main_board_scope"] = MAIN_BOARD_SCOPE
     try:
         shares = repo.get_historical_shares()
-    except Exception:
+    except Exception:  # noqa: BLE001
         shares = None
     payload["filter_boundary"] = boundary_notes(historical_shares=shares)
     source_rows = rows if rows is not None else (payload.get("rows") or [])
+    industry_map = load_industry_map(data_dir)
+    if isinstance(source_rows, list):
+        source_rows = attach_industry(source_rows, industry_map)
+        if rows is None and isinstance(payload.get("rows"), list):
+            payload["rows"] = source_rows
     payload["sector_concentration"] = evaluate_concentration(source_rows)
-    if asset_type == "stock" and payload.get("g1_gate", {}).get("available") and not payload["g1_gate"].get("allow_new_entries"):
+    gate = payload.get("g1_gate") or {}
+    if asset_type == "stock" and gate.get("available") and not gate.get("allow_new_entries"):
         payload["new_slots"] = 0
+        payload["g1_block_new_entries"] = True
+    elif asset_type == "stock":
+        payload["new_slots"] = None
+        payload["g1_block_new_entries"] = False
     if asset_type == "stock" and rows is None and isinstance(payload.get("rows"), list):
         # 日线自动选股默认主板范围在页面过滤；这里只标注非主板数量。
         payload["non_main_board_count"] = sum(
@@ -586,7 +600,9 @@ def run_custom(req: CustomRequest, request: Request):
         safe_data["warnings"] = warnings
     # 投影取结果日分区 (与过滤同口径), 而非最新分区
     ext_values = _load_ext_value_maps(repo, req.ext_columns, as_of=str(as_of))
-    return _result_with_ext(safe_data, ext_values)
+    safe_data = _result_with_ext(safe_data, ext_values)
+    _attach_desk_notes(safe_data, repo, as_of, req.asset_type)
+    return safe_data
 
 
 @router.post("/run_preset")
@@ -759,7 +775,18 @@ def get_cached(
                     row.get("date") or cached.get("as_of") for row in sym_map.values() if isinstance(row, dict)
                 )
     maps_by_date = _ext_maps_for_dates(request.app.state.repo, ext_columns, result_dates)
-    return _cache_payload_with_ext(cached, maps_by_date)
+    payload = _cache_payload_with_ext(cached, maps_by_date)
+    as_of_raw = payload.get("as_of") or cached.get("as_of")
+    try:
+        as_of_day = date.fromisoformat(str(as_of_raw)[:10]) if as_of_raw else cn_today()
+    except ValueError:
+        as_of_day = cn_today()
+    rows = []
+    for item in (payload.get("results") or {}).values():
+        if isinstance(item, dict):
+            rows.extend(item.get("rows") or [])
+    _attach_desk_notes(payload, request.app.state.repo, as_of_day, "stock", rows=rows)
+    return payload
 
 
 @router.get("/cached-summary")
@@ -882,6 +909,11 @@ def get_cached_result(
             if symbol in strategy_ids_by_symbol:
                 strategy_ids_by_symbol[symbol].append(sid)
 
+    try:
+        as_of_day = date.fromisoformat(str(result.get("as_of") or "")[:10])
+    except ValueError:
+        as_of_day = cn_today()
+    _attach_desk_notes(result, repo, as_of_day, "stock")
     return {
         "result": result,
         "today_ever_rows": ever_rows,

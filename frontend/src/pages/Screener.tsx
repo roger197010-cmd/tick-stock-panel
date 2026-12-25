@@ -1335,7 +1335,16 @@ export function Screener() {
       />
       <div className="px-8 pt-3 space-y-2">
         <G1MacroGateBanner asOf={asOf} />
-        {selectedResult?.rows && sectorConcentrationWarning(selectedResult.rows) && (
+        {(selectedResult?.g1_block_new_entries || selectedResult?.new_slots === 0) && (
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            今日新开仓名额：0。命中结果不要开新仓。
+          </div>
+        )}
+        {(selectedResult?.sector_concentration?.triggered && selectedResult.sector_concentration.message) ? (
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {selectedResult.sector_concentration.message}
+          </div>
+        ) : selectedResult?.rows && sectorConcentrationWarning(selectedResult.rows) && (
           <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
             {sectorConcentrationWarning(selectedResult.rows)}
           </div>

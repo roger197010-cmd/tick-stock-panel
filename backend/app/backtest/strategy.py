@@ -3018,9 +3018,14 @@ class StrategyBacktestService:
         if result.error:
             return
         from datetime import date as date_cls
+
         from app.services.filter_boundary import boundary_notes
         from app.services.g1_macro_gate import g1_status
-        from app.services.sector_concentration import evaluate_concentration
+        from app.services.sector_concentration import (
+            attach_industry,
+            evaluate_concentration,
+            load_industry_map,
+        )
 
         repo = getattr(self.engine, "repo", None)
         data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
@@ -3029,7 +3034,7 @@ class StrategyBacktestService:
         shares = None
         try:
             shares = repo.get_historical_shares() if repo is not None else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             shares = None
         result.stats["filter_boundary"] = boundary_notes(historical_shares=shares)
         symbols = []
@@ -3037,7 +3042,9 @@ class StrategyBacktestService:
             symbol = trade.get("symbol") if isinstance(trade, dict) else getattr(trade, "symbol", None)
             if symbol:
                 symbols.append({"symbol": symbol, "industry": trade.get("industry") if isinstance(trade, dict) else None})
-        result.stats["sector_concentration"] = evaluate_concentration(symbols)
+        result.stats["sector_concentration"] = evaluate_concentration(
+            attach_industry(symbols, load_industry_map(data_dir)),
+        )
 
     @staticmethod
     def _build_regime_mask(

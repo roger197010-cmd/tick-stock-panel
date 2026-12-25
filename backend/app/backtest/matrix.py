@@ -134,7 +134,7 @@ def _apply_exclude_new_days_mask(market: MarketDataMatrix, config: dict | None, 
 
 
 # Price-limit rules are baked into the mmap fields and lock arrays.
-_DIRECT_MATRIX_LOADER_VERSION = 7
+_DIRECT_MATRIX_LOADER_VERSION = 8
 _MATRIX_AXIS_INDEX_VERSION = 1
 _ARROW_BATCH_SIZE = 131_072
 _MATRIX_DISK_CACHE_DEFAULT_MAX_BYTES = 512 * 1024 * 1024
@@ -1327,7 +1327,10 @@ def _slice_and_project_market_data_matrix(
     if missing:
         raise ValueError(f"matrix disk cache missing requested fields: {sorted(missing)}")
     projected_values: dict[str, np.ndarray] = {}
-    for name in sorted(requested_fields):
+    keep_fields = set(requested_fields)
+    if "listing_ordinal" in sliced.fields:
+        keep_fields.add("listing_ordinal")
+    for name in sorted(keep_fields):
         values = sliced.fields[name]
         if name in sliced.vector_fields:
             values = np.where(np.isfinite(sliced.close), values, np.nan).astype(
