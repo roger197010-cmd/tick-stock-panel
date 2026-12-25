@@ -158,7 +158,7 @@ export function Backtest() {
           <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span>
             回测曲线与收益指标基于历史数据和模拟假设，
-            <strong className="font-medium text-foreground">不代表未来实际收益</strong>，不构成投资建议。
+            <strong className="font-medium text-foreground">只反映这段历史样本</strong>。采用前先看回撤、费用和成交笔数。
           </span>
         </p>
         {activeTab === 'strategy' && (

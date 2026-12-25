@@ -416,6 +416,8 @@ def filter(df, params):
                 end=days[-1],
                 matching="close_t",
                 fees_pct=0,
+                commission_pct=0,
+                stamp_tax_pct=0,
                 slippage_bps=0,
                 price_basis=basis,
                 overrides={"basic_filter": {"enabled": False}},

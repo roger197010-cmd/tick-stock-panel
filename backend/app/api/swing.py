@@ -161,6 +161,13 @@ def _snapshot_card(request: Request, card: dict, quotes: dict, lots: dict, capit
         },
         "cost": pnl,  # 只读展示，不参与结构判定
     }
+    if card.get("group") == "持仓" and pnl and pnl.get("unrealized_pct") is not None:
+        from app.services.holding_overheat import evaluate_holding_overheat
+        overheat = evaluate_holding_overheat(
+            unrealized_pct=float(pnl["unrealized_pct"]),
+            bars=bars,
+        )
+        payload["overheat"] = overheat
     if card.get("group") == "观察":
         payload["watch_risk"] = swing_cards.attach_watch_risk(card, capital)
         plan = card.get("watch_plan") or {}
@@ -181,7 +188,13 @@ def list_cards(request: Request):
     data_dir = _data_dir(request)
     quotes = _quote_map(request)
     try:
-        swing_alerts.evaluate_store(data_dir, quotes)
+        lots = _lots_by_symbol(data_dir)
+        bars_by_symbol = {
+            symbol: _daily_bars(request, symbol)
+            for symbol, card in swing_cards.load_store(data_dir).get("cards", {}).items()
+            if card.get("group") == "持仓"
+        }
+        swing_alerts.evaluate_store(data_dir, quotes, lots=lots, bars_by_symbol=bars_by_symbol)
     except Exception as exc:  # noqa: BLE001 -- 评估失败不影响卡片读取
         import logging
         logging.getLogger(__name__).warning("波段卡列表评估失败: %s", exc)

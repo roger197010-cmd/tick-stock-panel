@@ -1,6 +1,6 @@
 name: 桌面客户端发布
 
-# 触发方式: 手动 (workflow_dispatch), 以及仓库所有者评论 `/release v0.5.6 windows`。
+# 触发方式: 手动 (workflow_dispatch), 以及仓库所有者评论 `/release v0.5.7 windows`。
 # 在 GitHub Actions 页面点 "Run workflow", 选择要构建的平台 + 版本号,
 # 构建完成后自动创建/更新 Release 并上传安装包。
 #
@@ -12,15 +12,15 @@ name: 桌面客户端发布
 # 使用:
 #   gh workflow run release.yml -f version=v0.2.0 -f platforms=windows
 #   或 GitHub 网页 Actions → 桌面客户端发布 → Run workflow
-#   或由仓库所有者在 Issue/PR 下评论: /release v0.5.6 windows
-#     (等价于 version=v0.5.6, platforms=windows, verify_only=false, prerelease=false)
+#   或由仓库所有者在 Issue/PR 下评论: /release v0.5.7 windows
+#     (等价于 version=v0.5.7, platforms=windows, verify_only=false, prerelease=false)
 on:
   workflow_dispatch:
     inputs:
       version:
         description: '版本号 (如 v0.1.33, 用作 Release tag 和标题; 必须与 frontend/package.json 的 version 一致, 否则流水线直接失败)'
         required: true
-        default: 'v0.5.6'
+        default: 'v0.5.7'
       platforms:
         description: '要构建的平台 (逗号分隔: windows,macos,linux)'
         required: true
@@ -76,7 +76,7 @@ jobs:
               event_name == "issue_comment"
               and on_issue_or_pr
               and association == "OWNER"
-              and body.strip() == "/release v0.5.6 windows"
+              and body.strip() == "/release v0.5.7 windows"
           )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"allowed={'true' if allowed else 'false'}\n")
@@ -108,8 +108,8 @@ jobs:
 
       - id: filter
         env:
-          # issue_comment 没有 inputs, 回落到与手动 dispatch 相同的 v0.5.6 / windows
-          RELEASE_VERSION: ${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}
+          # issue_comment 没有 inputs, 回落到与手动 dispatch 相同的 v0.5.7 / windows
+          RELEASE_VERSION: ${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}
           RELEASE_PLATFORMS: ${{ github.event_name == 'issue_comment' && 'windows' || github.event.inputs.platforms }}
         run: |
           # 版本号唯一权威 = frontend/package.json (安装包、页面显示、更新检查同源)。
@@ -523,23 +523,23 @@ jobs:
         if: ${{ github.event_name == 'issue_comment' || !inputs.verify_only }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}
-          name: ${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}
+          tag_name: ${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}
+          name: ${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}
           files: ${{ matrix.artifact }}
           prerelease: ${{ github.event_name != 'issue_comment' && github.event.inputs.prerelease || false }}
           generate_release_notes: true   # 自动从 commit 生成 changelog
           body: |
-            ## 桌面客户端 ${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}
+            ## 桌面客户端 ${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}
 
-            [本版变化与升级说明](https://github.com/${{ github.repository }}/blob/${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}/docs/release-${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}.md)
+            [本版变化与升级说明](https://github.com/${{ github.repository }}/blob/${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}/docs/release-${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}.md)
 
             ### ⬇️ 下载
 
             | 平台 | 文件 | 下载 |
             | :--- | :--- | :--- |
-            | **Windows x64** | `TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}/TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe) |
-            | **macOS (Apple Silicon / M 系列芯片)** | `TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}/TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg) |
-            | **Linux** | `TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}/TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz) |
+            | **Windows x64** | `TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}/TSP-Setup-x64-${{ needs.prepare.outputs.ver }}.exe) |
+            | **macOS (Apple Silicon / M 系列芯片)** | `TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}/TSP-macos-arm64-${{ needs.prepare.outputs.ver }}.dmg) |
+            | **Linux** | `TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz` | [⬇️ 立即下载](https://github.com/${{ github.repository }}/releases/download/${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}/TSP-linux-x64-${{ needs.prepare.outputs.ver }}.tar.gz) |
 
             > 💡 点击「立即下载」直接获取, 无需滚动到底部附件区。
             > 🍎 **macOS 仅提供 Apple Silicon (M 系列芯片) 版本**: 点左上角  → "关于本机", 看"芯片"一项是否为 Apple; Intel 芯片 Mac 暂不支持 (上游 polars 已停止发布 Intel wheel)。
@@ -566,7 +566,7 @@ jobs:
       - name: 生成并上传 latest.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event_name == 'issue_comment' && 'v0.5.6' || github.event.inputs.version }}
+          TAG: ${{ github.event_name == 'issue_comment' && 'v0.5.7' || github.event.inputs.version }}
         run: |
           set -euo pipefail
           mkdir -p assets && cd assets

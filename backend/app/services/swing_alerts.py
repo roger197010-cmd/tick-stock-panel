@@ -136,7 +136,7 @@ def _watch_zone_notice(card: dict, quote: dict) -> list[dict]:
     if lo <= last <= hi:
         return [_event(
             card["symbol"], "watch_zone",
-            f"进入观察买点区 {lo:.2f}–{hi:.2f}，现价 {last:.2f}（仅提示计划区间，不构成追涨）",
+            f"进入观察买点区 {lo:.2f}–{hi:.2f}，现价 {last:.2f}。按计划区间执行，不追涨。",
             "info",
         )]
     return []
@@ -245,7 +245,14 @@ def _dedupe(event: dict) -> bool:
     return True
 
 
-def evaluate_store(data_dir: Path, quotes: dict[str, dict], *, closed: bool | None = None) -> list[dict]:
+def evaluate_store(
+    data_dir: Path,
+    quotes: dict[str, dict],
+    *,
+    closed: bool | None = None,
+    lots: dict[str, dict] | None = None,
+    bars_by_symbol: dict[str, list[dict]] | None = None,
+) -> list[dict]:
     """对全部持仓/观察卡评估并写回结构状态。quotes: symbol → {close,high,low,volume}。"""
     closed = _session_closed() if closed is None else closed
     alerts: list[dict] = []
@@ -258,6 +265,10 @@ def evaluate_store(data_dir: Path, quotes: dict[str, dict], *, closed: bool | No
             low = _px(quote.get("low"))
             support = _support_of(card)
             pierced = bool(support is not None and low is not None and low < support)
+            if card.get("group") == "持仓":
+                overheat = _holding_overheat_event(symbol, last, lots, bars_by_symbol, quote)
+                if overheat and _dedupe(overheat):
+                    alerts.append(overheat)
             if not closed:
                 if pierced and card.get("group") == "持仓":
                     new_card = mark_intraday_pierce(card)
@@ -280,3 +291,20 @@ def evaluate_store(data_dir: Path, quotes: dict[str, dict], *, closed: bool | No
         if changed:
             save_store(data_dir, store)
     return alerts
+
+
+def _holding_overheat_event(symbol, last, lots, bars_by_symbol, quote) -> dict | None:
+    from app.services.holding_overheat import evaluate_holding_overheat
+
+    lot = (lots or {}).get(symbol) or {}
+    cost = _px(lot.get("cost_price"))
+    if cost is None or cost <= 0 or last is None:
+        return None
+    unrealized = (last - cost) / cost * 100.0
+    bars = list((bars_by_symbol or {}).get(symbol) or [])
+    if not bars:
+        bars = [quote]
+    verdict = evaluate_holding_overheat(unrealized_pct=unrealized, bars=bars)
+    if not verdict["triggered"]:
+        return None
+    return _event(symbol, "overheat", verdict["message"], "warn", extra={"auto_exit": False})

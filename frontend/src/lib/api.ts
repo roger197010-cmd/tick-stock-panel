@@ -480,6 +480,9 @@ export interface ScreenerResult {
   rows: any[]
   total: number
   elapsed_ms: number
+  g1_gate?: { label: string; allow_new_entries: boolean; available: boolean }
+  filter_boundary?: { label: string }
+  sector_concentration?: { triggered: boolean; message: string | null }
 }
 
 export interface ScreenerResultSummary {
@@ -4104,6 +4107,14 @@ export const api = {
     return request<RegimeHistory>(`/api/regime/history${qs ? `?${qs}` : ''}`)
   },
   regimeLatest: () => request<{ row: RegimeRow | null }>('/api/regime/latest'),
+  regimeG1: (asOf?: string) => request<{
+    available: boolean
+    allow_new_entries: boolean
+    label: string
+    main_board_scope: string
+    t_minus_1: string | null
+    ma60: number | null
+  }>(`/api/regime/g1${asOf ? `?as_of=${asOf}` : ''}`),
   regimeStates: (days = 60) => request<RegimeStates>(`/api/regime/states?days=${days}`),
   regimeCoverage: () => request<RegimeCoverage>('/api/regime/coverage'),
   regimeRecompute: (start?: string, end?: string) => {

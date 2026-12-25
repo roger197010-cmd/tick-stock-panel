@@ -366,6 +366,8 @@ def test_full_mode_executes_every_candidate_with_strategy_rules():
         mode="full",
         matching="open_t+1",
         fees_pct=0,
+        commission_pct=0,
+        stamp_tax_pct=0,
         slippage_bps=0,
         holding_days=1,
     ))

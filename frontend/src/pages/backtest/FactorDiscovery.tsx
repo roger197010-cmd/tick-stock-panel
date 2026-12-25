@@ -997,7 +997,7 @@ export function FactorDiscovery({ focusFactor, initialView = 'batch' }: { focusF
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
           <div className="min-w-0 flex-1">
             <span className="font-medium text-foreground">三步看懂本页：</span>
-            ① 因子 = 给股票打分排序的特征（如 20日涨幅、换手率变化）；② 本页度量过去哪些特征与次日涨跌存在稳定关联；③ IC = 关联强度（绝对值越大越强，负值反向用），IR = 稳定度（越大越稳）。所有结果均为历史统计，不构成投资建议，不代表未来表现。
+            ① 因子 = 给股票打分排序的特征（如 20日涨幅、换手率变化）；② 本页度量过去哪些特征与次日涨跌存在稳定关联；③ IC = 关联强度（绝对值越大越强，负值反向用），IR = 稳定度（越大越稳）。所有结果均为历史统计。先看样本长度和交易成本，再决定是否纳入规则。
           </div>
           <button
             type="button"

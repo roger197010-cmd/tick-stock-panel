@@ -76,4 +76,4 @@ def test_watch_zone_is_informational_not_chase():
     )
     assert events
     assert "进入观察买点区" in events[0]["message"]
-    assert "追" not in events[0]["message"] or "不构成追涨" in events[0]["message"]
+    assert "不追涨" in events[0]["message"]

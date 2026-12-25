@@ -41,6 +41,12 @@ vi.mock('@/lib/api', async importOriginal => {
     watchlistList: vi.fn(async () => ({ symbols: [] })),
     monitorRulesList: vi.fn(async () => ({ rules: [] })),
     minuteRefreshStatus: vi.fn(async () => ({ enabled: false, running: false })),
+    regimeG1: vi.fn(async () => ({
+      available: true, allow_new_entries: true,
+      label: '大盘在 60 日线上：允许按信号开仓',
+      main_board_scope: '主板 60/00；创业板/科创板默认不纳入日线自动选股',
+      t_minus_1: null, ma60: null,
+    })),
   } }
 })
 vi.mock('@/lib/useSharedQueries', () => ({
@@ -114,6 +120,7 @@ beforeEach(() => {
   state.removeFromPool.mockReset().mockResolvedValue(undefined)
   state.prefs.screener_auto_run = false
   localStorage.clear()
+  localStorage.setItem('screener_condition_filter', JSON.stringify({ boards: [], excludeST: false, conditions: [] }))
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('Unexpected network request in Screener test') }))
   host = document.createElement('div')

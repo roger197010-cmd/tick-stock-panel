@@ -104,6 +104,7 @@ from tivelo_backtest.research.matrix_selection import (
 
 from app.backtest.dynamic_daily import REPLAY_SCALE, current_replay
 from app.backtest.shared_research import HAS_SHARED_RESEARCH
+from app.services.new_stock_filter import new_stock_matrix_mask
 from app.price_limits import (
     numpy_gem_pre_registration_vector,
     numpy_limit_pct_for_date,
@@ -112,6 +113,25 @@ from app.price_limits import (
     parse_listing_date,
     write_numpy_price_limit_matrix,
 )
+
+def _apply_exclude_new_days_mask(market: MarketDataMatrix, config: dict | None, mask: np.ndarray) -> np.ndarray:
+    if not config or not config.get("enabled", True):
+        return mask
+    days = config.get("exclude_new_days")
+    if not days:
+        return mask
+    ordinals = market.fields.get("listing_ordinal") if hasattr(market, "fields") else None
+    if ordinals is None:
+        return mask
+    listing = ordinals[0] if getattr(ordinals, "ndim", 1) == 2 else ordinals
+    extra = np.asarray(
+        new_stock_matrix_mask(market.timestamp_labels, listing, int(days)),
+        dtype=bool,
+    )
+    if extra.shape != mask.shape:
+        return mask
+    return mask & extra
+
 
 # Price-limit rules are baked into the mmap fields and lock arrays.
 _DIRECT_MATRIX_LOADER_VERSION = 7
@@ -946,6 +966,11 @@ def _populate_matrix_derived_arrays(
                 arrays["volume"],
                 float_shares,
             )
+    from app.services.new_stock_filter import listing_ordinals
+    ordinals = np.asarray(listing_ordinals(actual_symbols, instruments), dtype=np.float32)
+    fields["listing_ordinal"] = np.broadcast_to(
+        ordinals.reshape(1, -1), seen.shape,
+    ).astype(np.float32, copy=True)
     return names, latest_limits
 
 
@@ -2175,24 +2200,27 @@ if HAS_SHARED_RESEARCH:
         market: MarketDataMatrix,
         config: MatrixPipelineConfig,
     ) -> np.ndarray:
-        return _selection.build_pipeline_filter_mask(
+        mask = _selection.build_pipeline_filter_mask(
             market, config, use_raw_prices=_use_exchange_price(market, config.basic_filter),
             use_historical_st=False,
         )
+        return _apply_exclude_new_days_mask(market, config.basic_filter, mask)
 
 
     def build_basic_filter_mask(market: MarketDataMatrix, config: dict) -> np.ndarray:
-        return _selection.build_basic_filter_mask(
+        mask = _selection.build_basic_filter_mask(
             market, config, use_raw_prices=_use_exchange_price(market, config),
             use_historical_st=False,
         )
+        return _apply_exclude_new_days_mask(market, config, mask)
 
 
     def _build_basic_filter_mask_uncached(market: MarketDataMatrix, config: dict) -> np.ndarray:
-        return _selection._build_basic_filter_mask_uncached(
+        mask = _selection._build_basic_filter_mask_uncached(
             market, config, use_raw_prices=_use_exchange_price(market, config),
             use_historical_st=False,
         )
+        return _apply_exclude_new_days_mask(market, config, mask)
 else:
     def build_pipeline_filter_mask(
         market: MarketDataMatrix,
@@ -2268,7 +2296,7 @@ else:
             for asset_id, symbol in enumerate(market.symbols):
                 board_mask[asset_id] = _symbol_in_boards(symbol, boards)
             mask &= board_mask[None, :]
-        return mask
+        return _apply_exclude_new_days_mask(market, config, mask)
 
 
 def build_matrix_score(

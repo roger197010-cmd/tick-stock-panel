@@ -1,6 +1,6 @@
 # TSP 文档导航
 
-本页对应 `v0.5.6`，收录这一版本的使用与扩展说明。桌面安装包见 [GitHub Releases](https://github.com/shy3130/tick-stock-panel/releases)。
+本页对应 `v0.5.7`，收录这一版本的使用与扩展说明。桌面安装包见 [GitHub Releases](https://github.com/shy3130/tick-stock-panel/releases)。
 
 ## 使用工作台
 

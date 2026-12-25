@@ -34,6 +34,8 @@ import { SignalPicker } from '@/components/screener/SignalPicker'
 import { startBacktest, stopBacktest, tryReconnect, useBacktestTask } from '@/lib/backtestTask'
 import { useDataStatus, useCapabilities } from '@/lib/useSharedQueries'
 import { EmptyState } from '@/components/EmptyState'
+import { G1MacroGateBanner } from '@/components/G1MacroGateBanner'
+import { sectorConcentrationWarning } from '@/lib/sectorConcentration'
 import { WarmupBadge } from '@/components/WarmupBadge'
 import { DatePicker } from '@/components/DatePicker'
 import { toast } from '@/components/Toast'
@@ -623,7 +625,7 @@ const METRIC_HELP = {
   sharpe: {
     title: '夏普比率 (Sharpe Ratio)',
     description: '收益序列的平均收益 ÷ 总波动，并按 252 期年化。',
-    note: '数值越高，单位波动获得的收益越多；小样本时仅供参考。',
+    note: '数值越高，单位波动获得的收益越多。样本少时先看成交笔数。',
   },
   sortino: {
     title: '索提诺比率 (Sortino Ratio)',
@@ -1043,7 +1045,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
       : saved?.exitFill ?? (saved?.matching === 'open_t' ? 'close_t' : saved?.matching) ?? (saved ? 'close_t' : 'open_t+1'),
   )
   const [fees, setFees] = useState(saved?.fees ?? '2')
-  const [stampTax, setStampTax] = useState(saved?.stampTax ?? '1')
+  const [stampTax, setStampTax] = useState(saved?.stampTax ?? '0.5')
   const [slippage, setSlippage] = useState(saved?.slippage ?? '5')
   const [maxPositions, setMaxPositions] = useState(saved?.maxPositions ?? '10')
   const [maxExposure, setMaxExposure] = useState(saved?.maxExposure ?? '100')
@@ -2488,6 +2490,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
               </span>
             </span>
           </label>
+          <G1MacroGateBanner />
           {isPending ? (
             <button
               onClick={stopBacktest}
@@ -2636,6 +2639,20 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
               </div>
             )}
           </div>
+          {result && !result.error && result.stats?.g1_gate?.label && (
+            <div className="border-t border-border/60 px-3 py-2 text-xs text-secondary">
+              {result.stats.g1_gate.label}
+              {result.stats.filter_boundary?.label && (
+                <p className="mt-1 text-[11px] text-muted">{result.stats.filter_boundary.label}</p>
+              )}
+              {result.stats.sector_concentration?.triggered && (
+                <p className="mt-1 text-warning">{result.stats.sector_concentration.message}</p>
+              )}
+              {sectorConcentrationWarning((result.trades ?? []) as unknown as Array<Record<string, unknown>>) && !result.stats.sector_concentration?.triggered && (
+                <p className="mt-1 text-warning">{sectorConcentrationWarning((result.trades ?? []) as unknown as Array<Record<string, unknown>>)}</p>
+              )}
+            </div>
+          )}
           {result && !result.error && (resultRegimeSummary || resultEntryFilters
             || result.config.filter_data_version || !!result.config.overrides?.overlay_filter?.length) && (
             <details className="group border-t border-border/60 px-3 text-xs text-secondary">
@@ -3498,9 +3515,7 @@ export function StrategyBacktest({ loadCandidate, onLoadConsumed, snapshotInput 
 
         {/* 免责声明: 常驻于结果区底部 */}
         <div className="rounded-card border border-border/60 bg-base/40 px-3 py-2 text-center text-[10px] leading-4 text-muted">
-          回测基于历史数据与当前参数设定模拟,受成交假设与市场环境影响,过往结果不代表未来收益;
-          行情数据来自第三方数据源,其准确性、完整性与及时性不作保证,可能存在缺失、延迟或错误;
-          仅供参考,不构成投资建议,请独立决策并自担风险。
+          回测按当前参数和成交假设重放历史。先核对数据体检、费用和过滤条件，再决定是否采用这套规则。
         </div>
       </section>
 

@@ -69,7 +69,7 @@ def _attach_history_instruments(history: pl.DataFrame, instruments: pl.DataFrame
         if hit is not None and hit[0] is history and hit[1] is instruments:
             _history_join_cache.move_to_end(key)
             return hit[2]
-    columns = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
+    columns = [c for c in ["symbol", "name", "total_shares", "float_shares", "listing_date"] if c in instruments.columns]
     extra = [c for c in columns if c != "symbol"]
     if (
         not extra
@@ -96,26 +96,34 @@ def _join_instruments(df: pl.DataFrame, instruments: pl.DataFrame) -> pl.DataFra
     if instruments.is_empty():
         return df
     if "name" not in df.columns:
-        columns = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
-        return df.join(instruments.select(columns), on="symbol", how="left")
-    if "name" not in instruments.columns:
-        return df
-    missing = pl.col("name").is_null() | (pl.col("name").cast(pl.Utf8).str.strip_chars() == "")
-    if not df.select(missing.any()).item():
-        return df
-    # 实时/历史缓存可能已有 name 列却只有部分名称，按行补齐且保持缓存本身不变。
-    return (
-        df.join(
-            instruments.select("symbol", pl.col("name").alias("_instrument_name")),
-            on="symbol", how="left", maintain_order="left",
+        columns = [c for c in ["symbol", "name", "total_shares", "float_shares", "listing_date"] if c in instruments.columns]
+        df = df.join(instruments.select(columns), on="symbol", how="left")
+    elif "name" in instruments.columns:
+        missing = pl.col("name").is_null() | (pl.col("name").cast(pl.Utf8).str.strip_chars() == "")
+        if df.select(missing.any()).item():
+            # 实时/历史缓存可能已有 name 列却只有部分名称，按行补齐且保持缓存本身不变。
+            df = (
+                df.join(
+                    instruments.select("symbol", pl.col("name").alias("_instrument_name")),
+                    on="symbol", how="left", maintain_order="left",
+                )
+                .with_columns(
+                    pl.when(missing).then(
+                        pl.col("_instrument_name").cast(pl.Utf8).str.strip_chars().replace("", None)
+                    ).otherwise(pl.col("name")).alias("name")
+                )
+                .drop("_instrument_name")
+            )
+    if "listing_date" not in df.columns and "listing_date" in instruments.columns and "symbol" in df.columns:
+        df = df.join(
+            instruments.select(
+                "symbol",
+                pl.col("listing_date").cast(pl.Date, strict=False).alias("listing_date"),
+            ).unique(subset=["symbol"], keep="last"),
+            on="symbol",
+            how="left",
         )
-        .with_columns(
-            pl.when(missing).then(
-                pl.col("_instrument_name").cast(pl.Utf8).str.strip_chars().replace("", None)
-            ).otherwise(pl.col("name")).alias("name")
-        )
-        .drop("_instrument_name")
-    )
+    return df
 
 
 @dataclass
@@ -398,7 +406,7 @@ class ScreenerService:
             )
 
         if instruments is not None and not instruments.is_empty():
-            inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares"] if c in instruments.columns]
+            inst_cols = [c for c in ["symbol", "name", "total_shares", "float_shares", "listing_date"] if c in instruments.columns]
             if "name" not in df_full.columns:
                 df_full = df_full.join(instruments.select(inst_cols), on="symbol", how="left")
 

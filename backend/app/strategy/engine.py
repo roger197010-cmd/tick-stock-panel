@@ -47,7 +47,7 @@ DEFAULT_BASIC_FILTER: dict = {
     "turnover_min": None,
     "turnover_max": None,
     "exclude_st": True,
-    "exclude_new_days": 30,
+    "exclude_new_days": 60,
     "boards": ["沪主板", "深主板", "创业板", "科创板", "北交所"],
 }
 
@@ -1146,7 +1146,12 @@ class StrategyEngine:
 
         # Stage 1: 基础过滤（enabled 默认开启; 显式 enabled=false 才跳过）
         if bf and bf.get("enabled", True):
-            df = self._apply_basic_filter(df, bf)
+            trading_dates = None
+            if history is not None and not history.is_empty() and "date" in history.columns:
+                trading_dates = history["date"].unique().sort().to_list()
+            df = self._apply_basic_filter(
+                df, bf, trading_dates=trading_dates, as_of=as_of,
+            )
 
         # Pool 过滤: None 表示全市场; 空列表表示股票池为空, 结果也必须为空。
         if pool is not None:
@@ -1868,6 +1873,12 @@ class StrategyEngine:
             exprs.append(pl.col("turnover_rate") <= bf["turnover_max"])
         if bf.get("exclude_st") and "name" in df.columns:
             exprs.append(~pl.col("name").str.contains("(?i)ST|\\*ST|退"))
+        days = bf.get("exclude_new_days")
+        if days and "listing_date" in df.columns:
+            from app.services.new_stock_filter import new_stock_keep_expr
+            keep = new_stock_keep_expr(df, int(days))
+            if keep is not None:
+                exprs.append(keep)
         # 板块过滤
         boards = bf.get("boards")
         if boards and isinstance(boards, list) and len(boards) > 0:
@@ -1900,11 +1911,23 @@ class StrategyEngine:
         return None
 
     @staticmethod
-    def _apply_basic_filter(df: pl.DataFrame, bf: dict) -> pl.DataFrame:
+    def _apply_basic_filter(
+        df: pl.DataFrame,
+        bf: dict,
+        *,
+        trading_dates=None,
+        as_of=None,
+    ) -> pl.DataFrame:
         """Stage 1: 基础参数过滤"""
         expr = StrategyEngine._basic_filter_expr(df, bf)
         if expr is not None:
-            return df.filter(expr)
+            df = df.filter(expr)
+        days = bf.get("exclude_new_days")
+        if days:
+            from app.services.new_stock_filter import apply_exclude_new_days
+            df = apply_exclude_new_days(
+                df, int(days), trading_dates=trading_dates, as_of=as_of,
+            )
         return df
 
     # 分钟策略命中行需要从事后联表补齐的 enriched 列: 基础过滤引用 + 前端展示。

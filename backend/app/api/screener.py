@@ -33,6 +33,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/screener", tags=["screener"])
 
 
+def _attach_desk_notes(payload: dict, repo, as_of, asset_type: str, rows: list | None = None) -> None:
+    from app.services.filter_boundary import boundary_notes
+    from app.services.g1_macro_gate import MAIN_BOARD_SCOPE, g1_status, is_main_board_symbol
+    from app.services.sector_concentration import evaluate_concentration
+
+    data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
+    payload["g1_gate"] = g1_status(as_of, repo=repo, data_dir=data_dir)
+    payload["main_board_scope"] = MAIN_BOARD_SCOPE
+    try:
+        shares = repo.get_historical_shares()
+    except Exception:
+        shares = None
+    payload["filter_boundary"] = boundary_notes(historical_shares=shares)
+    source_rows = rows if rows is not None else (payload.get("rows") or [])
+    payload["sector_concentration"] = evaluate_concentration(source_rows)
+    if asset_type == "stock" and payload.get("g1_gate", {}).get("available") and not payload["g1_gate"].get("allow_new_entries"):
+        payload["new_slots"] = 0
+    if asset_type == "stock" and rows is None and isinstance(payload.get("rows"), list):
+        # 日线自动选股默认主板范围在页面过滤；这里只标注非主板数量。
+        payload["non_main_board_count"] = sum(
+            1 for row in payload["rows"] if not is_main_board_symbol(str(row.get("symbol") or ""))
+        )
+
+
 def _admit_submission(request: Request) -> None:
     from app.api.auth import COOKIE_NAME
     from app.services.workload import admit_request
@@ -628,7 +652,9 @@ def run_preset(req: PresetRequest, request: Request):
             _update_cache_strategy(data_dir, str(as_of), req.strategy_id, safe_data,
                                    validate=lambda: screener_work.assert_current(repo, engine, req.asset_type, identity))
 
-    return _result_with_ext(safe_data, ext_values)
+    safe_data = _result_with_ext(safe_data, ext_values)
+    _attach_desk_notes(safe_data, repo, as_of, req.asset_type)
+    return safe_data
 
 
 def _parse_pool(raw_pool) -> list[str] | None:
@@ -1219,11 +1245,16 @@ def run_all(request: Request, body: Optional[dict] = None):
 
     # ext 投影取本次结果日分区 (与过滤同口径)
     ext_values = _load_ext_value_maps(repo, body.get("ext_columns"), as_of=str(as_of))
-    return {
+    payload = {
         "as_of": str(as_of),
         "results": _results_with_ext(results, ext_values),
         "skipped_unknown": skipped_unknown,
     }
+    rows = []
+    for item in payload["results"].values():
+        rows.extend(item.get("rows") or [])
+    _attach_desk_notes(payload, repo, as_of, asset_type, rows=rows)
+    return payload
 
 
 @router.get("/limit-ladder")

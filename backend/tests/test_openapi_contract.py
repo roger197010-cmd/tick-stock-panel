@@ -69,6 +69,7 @@ EXPECTED_OPEN_ENDPOINTS: set[str] = {
     "GET /api/paper/stats",
     "GET /api/paper/trades",
     "GET /api/regime/coverage",
+    "GET /api/regime/g1",
     "GET /api/regime/history",
     "GET /api/regime/latest",
     "GET /api/regime/mainline",

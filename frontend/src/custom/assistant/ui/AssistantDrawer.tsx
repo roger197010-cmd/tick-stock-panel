@@ -793,7 +793,7 @@ function InputArea({ sending, blocked }: { sending: boolean; blocked: boolean })
       </div>
       <div className="mt-2 flex items-center justify-between gap-2 px-1">
         <p className="text-[10px] leading-relaxed text-muted">
-          回答基于本地数据, 不构成投资建议
+          回答基于本地数据。下单前先核对价格、仓位和防守线。
         </p>
         <span className="shrink-0 text-[10px] text-muted/70">
           Enter 发送 · ⌘K 呼出 · 左缘拖拽调宽
