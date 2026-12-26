@@ -210,7 +210,7 @@ function DisclaimerStep({ onNext }: { onNext: () => void }) {
             <div className="py-5">
               <dt>不荐股，不预测，不承诺收益</dt>
               <dd className="mt-2 leading-6 text-violet-950/75 dark:text-violet-100/80">
-                筛选、评分、监控和 AI 输出仅用于学习与研究，不构成投资建议。
+                筛选、评分、监控和 AI 输出用来盯盘和复盘。下单前先核对闸门、仓位和防守线。
                 回测呈现历史表现，不代表未来收益。
               </dd>
             </div>

@@ -67,7 +67,8 @@ def test_effective_prompt_uses_custom_with_guardrail_and_reverts_after_clear():
     preferences.set_market_recap_system_prompt("我的自定义复盘提示词")
     effective = effective_system_prompt()
     assert effective == f"我的自定义复盘提示词{_COMPLIANCE_GUARDRAIL}"
-    assert "不构成任何投资建议或买卖指令" in effective
+    assert "不要附加免责套话" in effective
+    assert "不构成任何投资建议" not in effective
     preferences.set_market_recap_system_prompt("")
     assert effective_system_prompt() == _SYSTEM_PROMPT
 

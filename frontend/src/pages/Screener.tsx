@@ -16,6 +16,8 @@ import { pendingStrategyIds, pollingInterval, useDocumentVisible } from '@/lib/r
 import { useQuoteStreamStatus } from '@/lib/useQuoteStream'
 import { storage } from '@/lib/storage'
 import { PageHeader } from '@/components/PageHeader'
+import { G1MacroGateBanner } from '@/components/G1MacroGateBanner'
+import { sectorConcentrationWarning } from '@/lib/sectorConcentration'
 import { EmptyState } from '@/components/EmptyState'
 import { DatePicker } from '@/components/DatePicker'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
@@ -1131,7 +1133,7 @@ export function Screener() {
     <>
       <PageHeader
         title="策略"
-        subtitle="基于本地 enriched 表 · 毫秒级 SQL"
+        subtitle="主板 60/00 日线自动选股 · 创业板/科创板默认排除"
         right={
           /* 工具栏 10 组控件总宽会超过标题栏 (窄屏实测溢出 148px)。
              不能靠 overflow-x-auto + 隐藏滚动条 —— 那样右侧按钮被静默裁掉,
@@ -1331,6 +1333,26 @@ export function Screener() {
           </div>
         }
       />
+      <div className="px-8 pt-3 space-y-2">
+        <G1MacroGateBanner asOf={asOf} />
+        {(selectedResult?.g1_block_new_entries || selectedResult?.new_slots === 0) && (
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            今日新开仓名额：0。命中结果不要开新仓。
+          </div>
+        )}
+        {(selectedResult?.sector_concentration?.triggered && selectedResult.sector_concentration.message) ? (
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {selectedResult.sector_concentration.message}
+          </div>
+        ) : selectedResult?.rows && sectorConcentrationWarning(selectedResult.rows) && (
+          <div role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {sectorConcentrationWarning(selectedResult.rows)}
+          </div>
+        )}
+        {selectedResult?.filter_boundary?.label && (
+          <div className="text-[11px] text-muted">{selectedResult.filter_boundary.label}</div>
+        )}
+      </div>
 
       <div className="px-8 py-4 space-y-3">
         {/* 策略卡片 */}

@@ -372,7 +372,7 @@ def audit_backtest_data(
             "ok",
             "green",
             "未发现明显数据问题",
-            "所选区间的日K、除权覆盖和市场环境可以用于回测。仍建议看完结果后再决定是否采用策略。",
+            "所选区间的日K、除权覆盖和市场环境可以用于回测。看完净值、回撤和成交后再决定是否采用。",
         ))
 
     cliff_keys = [(s["symbol"], s["date"]) for s in all_cliffs]

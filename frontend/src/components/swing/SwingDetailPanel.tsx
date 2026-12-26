@@ -50,7 +50,7 @@ export function SwingDetailPanel({ symbol }: { symbol: string }) {
       </div>
       {confirmed && (
         <div className="mb-2 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-danger">
-          本金风控警示：支撑已确认有效失守。请优先保住本金、控制回撤。系统不会自动下单，也不会给出卖出按钮。
+          本金风控警示：支撑已确认有效失守。先减仓或离场，把回撤停住。系统不会自动下单。
         </div>
       )}
       <div className="grid gap-2 md:grid-cols-2">
@@ -66,6 +66,9 @@ export function SwingDetailPanel({ symbol }: { symbol: string }) {
             <div className="rounded border border-border/50 px-2 py-1">
               成本 {card.cost.cost_price.toFixed(2)} · 浮盈亏 {card.cost.unrealized_pct.toFixed(2)}%
               <div className="text-[10px] text-muted">成本与浮盈亏单独列出，不参与结构判定。</div>
+              {card.overheat?.triggered && (
+                <div className="mt-1 text-warning">{card.overheat.message}</div>
+              )}
             </div>
           )}
           {card.group === '观察' && (

@@ -184,7 +184,7 @@ function AuctionView({ onOpenStock }: {
       {q.data?.state !== 'source_unavailable' && (
         <p className="px-1 text-[10px] leading-relaxed text-muted/70">
           风向标为同花顺盘前竞价数据接口返回的每日样本名单 (每日约 5~6 只)，仅作客观行情统计展示。
-          历史样本统计显示高开 ≥5% 标的当日开盘至收盘波动幅度较大；历史统计不代表未来表现，不构成投资建议。
+          历史样本里，高开 ≥5% 的标的当日开盘至收盘波动更大。开盘后先看回落幅度再决定是否动手。
         </p>
       )}
     </div>
@@ -285,7 +285,7 @@ function BenchmarkCard({ q, onOpenStock }: {
           </span>
         </span>
         <span className="ml-auto text-right text-[9px] leading-tight text-muted/70">
-          客观行情统计<br />不构成投资建议
+          客观行情统计<br />按当日数据核对
         </span>
       </div>
 

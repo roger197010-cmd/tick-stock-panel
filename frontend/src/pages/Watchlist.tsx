@@ -20,6 +20,7 @@ import { fmtPrice, fmtPct, fmtBigNum, priceColorClass, formatExtNumber, fmtAsset
 import { cn } from '@/lib/cn'
 import { computeGroupPcts, loadGroupStatsConfig, type GroupStatsConfigPatch } from '@/lib/watchlistGroupStats'
 import { PageHeader } from '@/components/PageHeader'
+import { sectorConcentrationWarning } from '@/lib/sectorConcentration'
 import { EmptyState } from '@/components/EmptyState'
 import { StockPreviewDialog } from '@/components/StockPreviewDialog'
 import { QuoteFreshnessBadge } from '@/components/QuoteFreshnessBadge'
@@ -1640,6 +1641,11 @@ export function Watchlist() {
           </div>
         }
       />
+      {sectorConcentrationWarning(sortedRows as Array<Record<string, unknown>>) && (
+        <div role="status" className="mx-3 mb-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+          {sectorConcentrationWarning(sortedRows as Array<Record<string, unknown>>)}
+        </div>
+      )}
 
       {groupStatsOpen && (
         <WatchlistGroupStatsBar

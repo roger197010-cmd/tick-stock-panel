@@ -6,7 +6,7 @@ fuyao 未配置时返回 source_unavailable 状态, 前端降级提示。
 数据契约:
 - 每日 5~6 只, 第三方数据接口返回的盘前竞价异动样本, 附概念标签
 - enrich 叠加客观行情对照: day0_oc (当日开盘至收盘涨跌幅) / day0_pct (全天涨跌幅) / d1_pct (次日涨跌幅)
-- 仅作客观行情数据统计展示与复盘上下文, 不构成买卖信号或投资建议
+- 只做客观行情统计和复盘上下文，不输出买卖信号
 
 缓存策略 (与 dragon_tiger 同模式):
 - 历史名单不可变 → 按日落 JSON 缓存 (data/auction_benchmark/date=YYYY-MM-DD.json),

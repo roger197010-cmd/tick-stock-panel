@@ -174,7 +174,7 @@ function loadNewAccountDefaults(): Required<NewAccountDefaults> {
   return {
     cash: src.cash ?? '1000000',
     commissionWan: src.commissionWan ?? '2.5',   // 万2.5
-    stampQian: src.stampQian ?? '1',             // 千1 (仅卖出)
+    stampQian: src.stampQian ?? '0.5',           // 千0.5 = 5bp (仅卖出)
     slippageBps: src.slippageBps ?? '5',         // 5bps
   }
 }

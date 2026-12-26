@@ -603,6 +603,7 @@ _STOCK_ONLY_FILTER_KEYS = (
     "price_min",
     "price_max",
     "boards",
+    "exclude_new_days",
 )
 
 
@@ -1197,6 +1198,9 @@ class StrategyBacktestService:
         )
         if _rm is not None:
             entry_time_mask = entry_time_mask & _rm
+        entry_time_mask = self._apply_g1_entry_mask(
+            entry_time_mask, market_data.timestamp_labels, first.asset_type,
+        )
         exit_time_mask = self._matrix_date_range_mask(
             market_data.timestamp_labels,
             first.start,
@@ -1389,6 +1393,7 @@ class StrategyBacktestService:
             result.evidence["persistence"] = {"status": "error", "error": "版本记录未能保存，请导出本次报告"}
         result.elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
         _attach_reliability(result, config, data_dir, service=self, strategy=strategy)
+        self._attach_desk_notes(result, config)
         return result
 
     def run(
@@ -1928,6 +1933,9 @@ class StrategyBacktestService:
                 return _err(str(e))
             if _rm is not None:
                 entry_time_mask = entry_time_mask & _rm
+            entry_time_mask = self._apply_g1_entry_mask(
+                entry_time_mask, market_data.timestamp_labels, config.asset_type,
+            )
             exit_time_mask = self._matrix_date_range_mask(
                 market_data.timestamp_labels,
                 config.start,
@@ -2052,6 +2060,9 @@ class StrategyBacktestService:
                     return _err(str(e))
                 if _rm is not None:
                     entry_time_mask = entry_time_mask & _rm
+                entry_time_mask = self._apply_g1_entry_mask(
+                    entry_time_mask, market_data.timestamp_labels, config.asset_type,
+                )
                 exit_time_mask = self._matrix_date_range_mask(
                     market_data.timestamp_labels,
                     config.start,
@@ -2239,6 +2250,18 @@ class StrategyBacktestService:
                     regime_row_mask = panel.get_column("date").is_in(allowed_dates).fill_null(False)
                     formal_candidate_mask = formal_candidate_mask & regime_row_mask
                     entry_mask = entry_mask & regime_row_mask
+            if config.asset_type == "stock":
+                date_values = panel.get_column("date").unique().sort().to_list()
+                date_labels = tuple(str(value)[:10] for value in date_values)
+                g1_mask = self._g1_mask_for_labels(date_labels)
+                if g1_mask is not None:
+                    allowed_dates = [
+                        value for value, allowed in zip(date_values, g1_mask, strict=True)
+                        if allowed
+                    ]
+                    g1_row_mask = panel.get_column("date").is_in(allowed_dates).fill_null(False)
+                    formal_candidate_mask = formal_candidate_mask & g1_row_mask
+                    entry_mask = entry_mask & g1_row_mask
             exit_range = self._date_range_mask(panel, config.start, load_end) if config.mode == "full" else formal_range
             exit_mask = raw_exit_mask & exit_range
             timing_ms["signals_score"] = round((time.perf_counter() - t_signal) * 1000, 1)
@@ -2970,6 +2993,59 @@ class StrategyBacktestService:
             return replace(config, start=shifted)
         return config
 
+    def _g1_closes(self) -> dict:
+        from app.services.g1_macro_gate import load_sse_closes
+        repo = getattr(self.engine, "repo", None)
+        data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
+        return load_sse_closes(repo, data_dir)
+
+    def _g1_mask_for_labels(self, timestamp_labels):
+        from app.services.g1_macro_gate import g1_entry_mask
+        closes = self._g1_closes()
+        if not closes:
+            return None
+        return g1_entry_mask(timestamp_labels, closes)
+
+    def _apply_g1_entry_mask(self, entry_time_mask, timestamp_labels, asset_type: str):
+        if asset_type != "stock":
+            return entry_time_mask
+        g1 = self._g1_mask_for_labels(timestamp_labels)
+        if g1 is None:
+            return entry_time_mask
+        return entry_time_mask & g1
+
+    def _attach_desk_notes(self, result, config) -> None:
+        if result.error:
+            return
+        from datetime import date as date_cls
+
+        from app.services.filter_boundary import boundary_notes
+        from app.services.g1_macro_gate import g1_status
+        from app.services.sector_concentration import (
+            attach_industry,
+            evaluate_concentration,
+            load_industry_map,
+        )
+
+        repo = getattr(self.engine, "repo", None)
+        data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
+        as_of = config.end if isinstance(config.end, date_cls) else date_cls.today()
+        result.stats["g1_gate"] = g1_status(as_of, repo=repo, data_dir=data_dir)
+        shares = None
+        try:
+            shares = repo.get_historical_shares() if repo is not None else None
+        except Exception:  # noqa: BLE001
+            shares = None
+        result.stats["filter_boundary"] = boundary_notes(historical_shares=shares)
+        symbols = []
+        for trade in result.trades or []:
+            symbol = trade.get("symbol") if isinstance(trade, dict) else getattr(trade, "symbol", None)
+            if symbol:
+                symbols.append({"symbol": symbol, "industry": trade.get("industry") if isinstance(trade, dict) else None})
+        result.stats["sector_concentration"] = evaluate_concentration(
+            attach_industry(symbols, load_industry_map(data_dir)),
+        )
+
     @staticmethod
     def _build_regime_mask(
         timestamp_labels: tuple[str, ...],
@@ -3420,8 +3496,8 @@ class StrategyBacktestService:
                 else "custom"
             ),
             "fees_pct": c.fees_pct,
-            "commission_pct": c.commission_pct,
-            "stamp_tax_pct": c.stamp_tax_pct,
+            "commission_pct": c.commission_pct if c.commission_pct is not None else c.fees_pct,
+            "stamp_tax_pct": 0.0005 if c.stamp_tax_pct is None else c.stamp_tax_pct,
             "slippage_bps": c.slippage_bps,
             "max_positions": c.max_positions,
             "max_exposure_pct": c.max_exposure_pct,

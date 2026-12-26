@@ -390,8 +390,8 @@ class StrategyBacktestRequest(BaseModel):
     entry_fill: Literal["close_t", "open_t", "open_t+1"] | None = None
     exit_fill: Literal["close_t", "open_t+1", "signal_next_minute"] | None = None
     fees_pct: float = 0.0002
-    commission_pct: float | None = None
-    stamp_tax_pct: float | None = None
+    commission_pct: float | None = 0.0002
+    stamp_tax_pct: float | None = 0.0005
     slippage_bps: float = 5.0
     max_positions: int = 10
     max_exposure_pct: float = 1.0
@@ -760,8 +760,8 @@ async def strategy_stream(
     entry_fill: str | None = None,
     exit_fill: str | None = None,
     fees_pct: float = 0.0002,
-    commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    commission_pct: float | None = 0.0002,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,
@@ -1052,8 +1052,8 @@ async def strategy_cancel(request: Request):
         _get("overrides") or None,
         _get("mode", "position"),
         int(_get("holding_days", "5")),
-        commission_pct=_get_opt_float("commission_pct"),
-        stamp_tax_pct=_get_opt_float("stamp_tax_pct"),
+        commission_pct=_get_opt_float("commission_pct") if _get("commission_pct") is not None else 0.0002,
+        stamp_tax_pct=_get_opt_float("stamp_tax_pct") if _get("stamp_tax_pct") is not None else 0.0005,
         asset_type=_get("asset_type", "stock"),
         minute_fill=_get_opt_bool("minute_fill"),
         regime_filter=_get("regime_filter") or None,
@@ -1233,8 +1233,8 @@ async def optimize_robust_stream(
     end: str | None = None,
     matching: str = "open_t+1",
     fees_pct: float = 0.0002,
-    commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    commission_pct: float | None = 0.0002,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,
@@ -1430,8 +1430,8 @@ async def walkforward_stream(
     end: str | None = None,
     matching: str = "open_t+1",
     fees_pct: float = 0.0002,
-    commission_pct: float | None = None,
-    stamp_tax_pct: float | None = None,
+    commission_pct: float | None = 0.0002,
+    stamp_tax_pct: float | None = 0.0005,
     slippage_bps: float = 5.0,
     max_positions: int = 10,
     max_exposure_pct: float = 1.0,

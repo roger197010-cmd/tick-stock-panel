@@ -765,8 +765,11 @@ def watchlist_enriched(
 
     rows = df.to_dicts()
     from app.services.quote_freshness import QuoteFreshness
+    from app.services.sector_concentration import attach_industry, load_industry_map
 
     freshness = QuoteFreshness.for_request(request)
+    data_dir = getattr(getattr(repo, "store", None), "data_dir", None)
+    rows = attach_industry(rows, load_industry_map(data_dir))
     for row in rows:
         row["quote_freshness"] = freshness.describe(row)
     elapsed = (time.perf_counter() - t0) * 1000

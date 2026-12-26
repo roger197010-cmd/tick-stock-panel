@@ -106,6 +106,16 @@ def regime_latest(request: Request):
     return {"row": rows[0] if rows else None}
 
 
+@router.get("/g1")
+def regime_g1(request: Request, as_of: date | None = Query(None)):
+    """G1 宏观闸门：T-1 上证收盘相对 MA60，不含当日收盘。"""
+    from app.services.g1_macro_gate import g1_status
+
+    day = as_of or cn_today()
+    repo = request.app.state.repo
+    return g1_status(day, repo=repo, data_dir=_data_dir(request))
+
+
 @router.get("/states")
 def regime_states(
     request: Request,

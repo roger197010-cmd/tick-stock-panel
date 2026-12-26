@@ -47,7 +47,7 @@ export interface ExtFilterTableSchema {
 }
 
 export const defaultFilter: ScreenerFilter = {
-  boards: [],
+  boards: ['沪主板', '深主板'],
   excludeST: false,
   conditions: [],
 }
@@ -227,7 +227,7 @@ export function hasAnyFilterConfig(f: ScreenerFilter): boolean {
 
 export function loadScreenerFilter(): ScreenerFilter {
   const raw = storage.screenerConditionFilter.get(null) as Partial<ScreenerFilter> | null
-  if (!raw || typeof raw !== 'object') return { ...defaultFilter, boards: [], conditions: [] }
+  if (!raw || typeof raw !== 'object') return { ...defaultFilter, conditions: [] }
   const boards = Array.isArray(raw.boards)
     ? raw.boards.filter((b): b is string => typeof b === 'string' && (BOARDS as readonly string[]).includes(b))
     : []

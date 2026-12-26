@@ -14,6 +14,7 @@ export interface SwingWatchPlan {
 }
 
 export interface SwingCard {
+  overheat?: { triggered: boolean; auto_exit: boolean; message: string | null }
   symbol: string
   group: '持仓' | '观察'
   stage: '启动前横盘' | '刚拉起' | '回撤消化' | '再次上攻'

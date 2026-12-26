@@ -996,7 +996,36 @@ class QuoteService:
             cols = [c for c in ("symbol", "close", "high", "low", "volume", "open") if c in daily_df.columns]
             for row in daily_df.select(cols).to_dicts():
                 quotes[row["symbol"]] = row
-            alerts = swing_alerts.evaluate_store(data_dir, quotes)
+            lots = {}
+            bars_by_symbol = {}
+            try:
+                from datetime import timedelta
+
+                from app.market_time import cn_today
+                from app.services.swing_cards import load_store
+                from app.strategy import lots as lots_domain
+                for lot in lots_domain.load_all(data_dir):
+                    symbol = lot.get("symbol")
+                    if symbol:
+                        lots[symbol] = {"cost_price": float(lot.get("cost_price") or 0)}
+                repo = getattr(self, "_repo", None) or getattr(self._app_state, "repo", None)
+                end = cn_today()
+                start = end - timedelta(days=60)
+                for symbol, card in (load_store(data_dir).get("cards") or {}).items():
+                    if card.get("group") != "持仓" or repo is None:
+                        continue
+                    try:
+                        asset = repo.resolve_asset_type(symbol)
+                        df = repo.get_daily_asset(asset, symbol, start, end)
+                        if df is not None and not df.is_empty():
+                            bars_by_symbol[symbol] = df.sort("date").to_dicts()[-30:]
+                    except Exception:  # noqa: BLE001
+                        continue
+            except Exception:  # noqa: BLE001
+                lots = {}
+            alerts = swing_alerts.evaluate_store(
+                data_dir, quotes, lots=lots, bars_by_symbol=bars_by_symbol,
+            )
             if not alerts:
                 return
             append_many(data_dir, alerts)

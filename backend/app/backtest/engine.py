@@ -477,6 +477,34 @@ class BacktestEngine:
                     on="symbol",
                     how="left",
                 )
+            if "listing_date" in instruments.columns and "listing_date" not in df.columns:
+                df = df.join(
+                    instruments.select(
+                        "symbol",
+                        pl.col("listing_date").cast(pl.Date, strict=False),
+                    ).unique(subset=["symbol"]),
+                    on="symbol",
+                    how="left",
+                )
+            if historical_shares is not None and not historical_shares.is_empty():
+                from app.market_time import cn_today
+                from app.share_capital import apply_historical_float_shares
+                if "date" in df.columns and "float_shares" in df.columns:
+                    df = apply_historical_float_shares(
+                        df, historical_shares, today=cn_today(),
+                    )
+                if (
+                    "total_shares" in df.columns
+                    and "total_shares" in historical_shares.columns
+                    and "announce_date" in historical_shares.columns
+                ):
+                    renamed = historical_shares.rename({"total_shares": "float_shares"})
+                    tmp = df.rename({"total_shares": "float_shares", "float_shares": "_keep_float"}) if "float_shares" in df.columns else df.rename({"total_shares": "float_shares"})
+                    tmp = apply_historical_float_shares(tmp, renamed, today=cn_today())
+                    if "_keep_float" in tmp.columns:
+                        df = tmp.rename({"float_shares": "total_shares", "_keep_float": "float_shares"})
+                    else:
+                        df = tmp.rename({"float_shares": "total_shares"})
 
         required_columns = set(feature_plan.base_columns) | set(feature_plan.instrument_columns)
         required_columns |= set(feature_plan.signal_columns)

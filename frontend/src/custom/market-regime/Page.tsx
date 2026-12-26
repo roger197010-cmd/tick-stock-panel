@@ -25,6 +25,7 @@ import { Modal } from '@/components/Modal'
 import { cn } from '@/lib/cn'
 import { HistoryChart, REGIME_DIMENSIONS, SCORE_LEVELS, STATE_ORDER } from './HistoryChart'
 import './Regime.css'
+import { G1MacroGateBanner } from '@/components/G1MacroGateBanner'
 
 /** 阶段含义与典型特征 — meaning 与后端 market_phase.py 判定规则对齐, 供当前阶段卡展示（仅客观统计描述，不含操作建议） */
 const MARKET_PHASE_GUIDE: Record<MarketPhase, { meaning: string; feature: string }> = {
@@ -328,6 +329,7 @@ export function Regime() {
 
   return (
     <div className="regime-page">
+      <G1MacroGateBanner />
       <header className="regime-heading">
         <div className="regime-heading-copy">
           <h1>市场环境</h1>
